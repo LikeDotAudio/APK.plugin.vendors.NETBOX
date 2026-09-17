@@ -1,0 +1,50 @@
+# APK:plugin:NETBOX — NetBox — the DCIM agent, plus the opt-in bus-to-NetBox sync.
+#     COMPOSE_PROFILES=vendors docker compose -f 'APK:PODS/POD:APK/APK:plugin:NETBOX/Docker/docker-compose.yml' up -d --build
+# Normally started with the other plugins, by node role (see APK:plugins:Build):
+#     COMPOSE_PROFILES=discovery,l2 docker compose -f 'APK:PODS/POD:APK/APK:plugins:Build/Docker/docker-compose.yml' up -d
+# The image, the capability floor, the broker variables and the healthcheck are
+# the base service in APK:plugins:Build/Docker/plugin-base.yml; this file says
+# only what is THIS plugin's. No bind mounts, so no `bind:` sub-key to carry.
+
+# ONE PROJECT WITH THE REST (`apk-audio`), so the plugins clump with the node.
+name: apk-audio
+
+services:
+  netbox:
+    extends:
+      file: "../../APK:plugins:Build/Docker/plugin-base.yml"
+      service: plugin-bridge
+    container_name: Plugin-NETBOX
+    command: ["netbox-agent", "--broker", "${APK_PLUGIN_BRIDGE_MQTT_HOST:-host.docker.internal}", "--broker-port", "${APK_BAREMETAL_MQTT_PORT:-1883}", "--netbox", "${APK_NETBOX_URL:-http://host.docker.internal:8081}"]
+    profiles: [vendors]
+    environment:
+      # Read from the environment by api.rs, never defaulted in code or baked in.
+      NETBOX_API_TOKEN: ${NETBOX_API_TOKEN:-}
+    # Not built on apk-plugin-runner, so there is no health file to read; the
+    # base check would report it unhealthy for ever.
+    healthcheck:
+      disable: true
+
+  # The one-shot bus -> NetBox writer. Its own profile, because it WRITES and
+  # needs NETBOX_API_TOKEN_WRITE; `restart: "no"` because it drains and exits.
+  netbox-sync:
+    extends:
+      file: "../../APK:plugins:Build/Docker/plugin-base.yml"
+      service: plugin-bridge
+    container_name: Plugin-NETBOX-Sync
+    command: ["netbox-sync", "--broker", "${APK_PLUGIN_BRIDGE_MQTT_HOST:-host.docker.internal}", "--broker-port", "${APK_BAREMETAL_MQTT_PORT:-1883}", "--netbox", "${APK_NETBOX_URL:-http://host.docker.internal:8081}"]
+    profiles: [netbox-sync]
+    restart: "no"
+    environment:
+      NETBOX_API_TOKEN: ${NETBOX_API_TOKEN:-}
+      NETBOX_API_TOKEN_WRITE: ${NETBOX_API_TOKEN_WRITE:-}
+    healthcheck:
+      disable: true
+
+volumes:
+  # LOGGER STORAGE — owned by DATABSE:volume:Log STORAGE, which is up first.
+  apk-audio-logs:
+    name: apk-audio-logs
+    external: true
+  mac-lookup-cache:
+    name: apk-audio-mac-lookup-cache
