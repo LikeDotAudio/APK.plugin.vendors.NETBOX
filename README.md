@@ -4,7 +4,7 @@ NetBox — the DCIM agent, plus the opt-in bus-to-NetBox sync.
 
 | | |
 |---|---|
-| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it runs a binary from the shared plugin image built by `APK:plugins:Build` |
+| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it runs a binary from the shared plugin image built by `APK:discovery` |
 | **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.vendors.NETBOX.git) — crate `SRC/apkaudio-netbox`, bins `netbox-agent`, `netbox-sync`; built by the shared plugin image |
 | **Profile** | `vendors` |
 | **Talks to** | the broker only |
