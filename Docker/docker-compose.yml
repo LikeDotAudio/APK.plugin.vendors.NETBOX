@@ -1,7 +1,7 @@
-# APK:plugin:NETBOX — NetBox — the DCIM agent, plus the opt-in bus-to-NetBox sync.
-#     COMPOSE_PROFILES=vendors docker compose -f 'APK:PODS/POD:APK_THICK/APK:plugin:NETBOX/Docker/docker-compose.yml' up -d --build
+# plugin:NETBOX — NetBox — the DCIM agent, plus the opt-in bus-to-NetBox sync.
+#     COMPOSE_PROFILES=vendors docker compose -f 'PODS/POD:THICK/plugin/plugin:NETBOX/Docker/docker-compose.yml' up -d --build
 # Normally started with the other plugins, by node role (see discovery):
-#     COMPOSE_PROFILES=discovery,l2 docker compose -f 'APK:PODS/POD:APK_THICK/discovery/Docker/docker-compose.yml' up -d
+#     COMPOSE_PROFILES=discovery,l2 docker compose -f 'PODS/POD:THICK/discovery/Docker/docker-compose.yml' up -d
 # The image, the capability floor, the broker variables and the healthcheck are
 # the base service in discovery/Docker/plugin-base.yml; this file says
 # only what is THIS plugin's. No bind mounts, so no `bind:` sub-key to carry.
@@ -15,15 +15,14 @@ services:
       file: "../../../discovery/Docker/plugin-base.yml"
       service: plugin-bridge
     container_name: Plugin-NETBOX
-    command: ["netbox-agent", "--broker", "${APK_PLUGIN_BRIDGE_MQTT_HOST:-host.docker.internal}", "--broker-port", "${APK_BAREMETAL_MQTT_PORT:-1883}", "--netbox", "${APK_NETBOX_URL:-http://host.docker.internal:8081}"]
+    command: ["netbox-agent", "--netbox", "${APK_NETBOX_URL:-http://host.docker.internal:8081}"]
+    # No --broker: the runner dials MQTT_HOST/MQTT_PORT from plugin-base.yml.
     profiles: [vendors]
     environment:
       # Read from the environment by api.rs, never defaulted in code or baked in.
       NETBOX_API_TOKEN: ${NETBOX_API_TOKEN:-}
-    # Not built on apk-plugin-runner, so there is no health file to read; the
-    # base check would report it unhealthy for ever.
-    healthcheck:
-      disable: true
+    # ON apk-plugin-runner since PLAN-3316.01 step 7, so the base healthcheck
+    # (the runner's telemetry file) applies — no override.
 
   # The one-shot bus -> NetBox writer. Its own profile, because it WRITES and
   # needs NETBOX_API_TOKEN_WRITE; `restart: "no"` because it drains and exits.

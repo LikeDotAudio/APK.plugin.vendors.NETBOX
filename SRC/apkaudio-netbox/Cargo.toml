@@ -30,6 +30,8 @@ workspace = "../../../../discovery/SRC"
 # GROUP itself, and be invisible to the config walk. That is what PLAN-403.01
 # fixed for `Vendors/Netgear`. Starting at the right depth costs nothing.
 [dependencies]
+# The runner every plugin container is built on (PLAN-3316.01 step 7).
+apk-plugin-runner = { path = "../../../../discovery/SRC/RUNNER" }
 # ureq rather than reqwest, for the reason `apkaudio-netgear` and
 apkaudio-maclookup = { path = "../../../../LIBRARY/lib:MAC_LOOKUP/SRC" }
 # asks a handful of questions and exits. There is no runtime to borrow.

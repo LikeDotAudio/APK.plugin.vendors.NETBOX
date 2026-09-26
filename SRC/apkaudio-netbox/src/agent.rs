@@ -88,8 +88,31 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+/// ON THE PLUGIN RUNNER since PLAN-3316.01 step 7: the runner owns the
+/// module-level parts every plugin has — the retained `config`, the
+/// `incoming/state` will, the `incoming/api` self-description and the self test
+/// (`apkaudio_netbox::self_test`), which is what let the orchestrator's `REGISTRY` drop
+/// `netbox`. The broker is then the runner's (`MQTT_HOST`/`MQTT_PORT`, as for
+/// every plugin); `--broker`/`--broker-port` are read only by `--once`.
+/// This agent's own `Agent/state` will below is unchanged.
 fn main() {
     let cli = Cli::parse();
+    if cli.once {
+        let (broker, port) = (cli.broker.clone(), cli.broker_port);
+        run(cli, &broker, port);
+        return;
+    }
+    apk_plugin_runner::serve(
+        apk_plugin_runner::Plugin {
+            token: "netbox",
+            config_ini: include_str!("../config.ini"),
+            self_test: apkaudio_netbox::self_test::self_test_json,
+        },
+        vec![("netbox-agent", Box::new(move |host: String, port: u16| run(cli, &host, port)))],
+    )
+}
+
+fn run(cli: Cli, broker: &str, broker_port: u16) {
     // The READ key only. See the header: this binary must not be able to write.
     let client = api::Client::new(&cli.netbox, &api::token_from_environment());
 
@@ -100,7 +123,7 @@ fn main() {
         "apkaudio-netbox-{}",
         apkaudio_contracts::topics::sanitize_segment(&cli.netbox)
     );
-    let mut options = MqttOptions::new(client_id, &cli.broker, cli.broker_port);
+    let mut options = MqttOptions::new(client_id, broker, broker_port);
     options.set_keep_alive(Duration::from_secs(30));
     if let Some((user, secret)) = apkaudio_contracts::broker_auth::credentials() {
         options.set_credentials(user, secret);
@@ -125,8 +148,8 @@ fn main() {
     eprintln!(
         "🔀 [NETBOX] {} -> {}:{} {}{}",
         cli.netbox,
-        cli.broker,
-        cli.broker_port,
+        broker,
+        broker_port,
         apkaudio_contracts::broker_auth::describe(),
         if client.has_token() { "" } else { " (no token — state only)" }
     );
