@@ -1,5 +1,5 @@
-# plugin:NETBOX — NetBox — the DCIM agent, plus the opt-in bus-to-NetBox sync.
-#     COMPOSE_PROFILES=vendors docker compose -f 'PODS/POD:THICK/plugin/plugin:NETBOX/Docker/docker-compose.yml' up -d --build
+# PLUGIN:NETBOX — NetBox — the DCIM agent, plus the opt-in bus-to-NetBox sync.
+#     COMPOSE_PROFILES=vendors docker compose -f 'PODS/POD:THICK/plugin/PLUGIN:NETBOX/Docker/docker-compose.yml' up -d --build
 # Normally started with the other plugins, by node role (see discovery):
 #     COMPOSE_PROFILES=discovery,l2 docker compose -f 'PODS/POD:THICK/discovery/Docker/docker-compose.yml' up -d
 # The image, the capability floor, the broker variables and the healthcheck are
