@@ -31,7 +31,7 @@ services:
       file: "../../../discovery/Docker/plugin-base.yml"
       service: plugin-bridge
     container_name: Plugin-NETBOX-Sync
-    command: ["netbox-sync", "--broker", "${APK_PLUGIN_BRIDGE_MQTT_HOST:-host.docker.internal}", "--broker-port", "${APK_BAREMETAL_MQTT_PORT:-1883}", "--netbox", "${APK_NETBOX_URL:-http://host.docker.internal:8081}"]
+    command: ["netbox-sync", "--broker", "${APK_PLUGIN_BRIDGE_MQTT_HOST:-broker}", "--broker-port", "${APK_BAREMETAL_MQTT_PORT:-1883}", "--netbox", "${APK_NETBOX_URL:-http://host.docker.internal:8081}"]
     profiles: [netbox-sync]
     restart: "no"
     environment:

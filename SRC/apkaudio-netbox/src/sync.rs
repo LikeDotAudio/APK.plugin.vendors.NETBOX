@@ -2,12 +2,13 @@
 // MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! A discovered instrument, written into NetBox as a device.
 //!
-//! WHAT THIS OWNS. The mapping from one `DeviceRecord` — the retained document
-//! at `APK.audio/Discovery/{protocol}/{deviceId}` that every hunter on this
-//! bench publishes — onto the four NetBox objects a device cannot exist
+//! WHAT THIS OWNS. The mapping from one discovered device — a hunter's
+//! identity at `APK.audio/System/Protocols/{proto}/Device/…` joined to its
+//! presence at `APK.audio/Discovery/{protocol}/{deviceId}`, which is
+//! `discovered.rs`'s job — onto the four NetBox objects a device cannot exist
 //! without, and the get-or-create that makes writing it twice the same as
-//! writing it once. It owns no socket and no broker: records arrive as
-//! `serde_json::Value` from whoever read them.
+//! writing it once. It owns no socket and no broker: devices arrive as a
+//! [`Found`] from whoever joined them.
 //!
 //! THIS IS THE ONLY MODULE IN THE CRATE THAT WRITES. `api.rs` reads; this sends
 //! POSTs and PATCHes, through [`Writer`], which is a separate type holding a
@@ -27,12 +28,13 @@
 //! | site | `--site`, one for the whole bench | always |
 //! | manufacturer | `make` | every Google Cast device |
 //! | device type | `model`, under that manufacturer | every 34401A |
-//! | device role | `deviceClass` | every Media Player |
+//! | device role | the hunter's class | every Media Player |
 //!
-//! ## `name` is the identity, and it is `deviceId`
+//! ## `name` is the identity, and it is the presence id
 //!
 //! NetBox enforces device-name uniqueness within a site, so writing the
-//! `deviceId` there makes this whole module idempotent BY THE DATABASE rather
+//! presence topic's `{deviceId}` there makes this whole module idempotent BY
+//! THE DATABASE rather
 //! than by a lookup that could race. `identity.rs` already spent a bug on two
 //! agents deriving different ids for one instrument; nothing here derives a
 //! second one.
@@ -74,6 +76,7 @@
 //! to it here.
 
 use crate::api::{Client, Error};
+use crate::discovered::Found;
 use serde_json::{json, Map, Value};
 
 /// NetBox's own column widths, measured against 4.7.0 with an `OPTIONS`
@@ -143,7 +146,7 @@ pub struct Wrote {
 impl Wrote {
     pub fn to_json(&self) -> Value {
         json!({
-            "deviceId": self.device_id,
+            "device": self.device_id,
             "outcome": self.outcome.word(),
             "id": self.id,
             "why": self.why,
@@ -230,39 +233,35 @@ impl Writer {
     /// The order matters and is the schema's, not a preference: manufacturer
     /// before device type, because a type names one; site and role before the
     /// device, because a device names all three.
-    pub fn write_record(&self, record: &Value) -> Wrote {
-        let device_id = record
-            .get("deviceId")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+    pub fn write_device(&self, found: &Found) -> Wrote {
+        let device_id = found.device_id.trim().to_string();
 
         if device_id.is_empty() {
-            return refused("", "the record carries no deviceId");
+            return refused("", "the device carries no id");
         }
         // See the header: a truncated id merges two instruments into one row.
         if device_id.chars().count() > NAME_MAX {
             return refused(
                 &device_id,
                 &format!(
-                    "deviceId is {} characters and NetBox's name column is {NAME_MAX}; \
+                    "device id is {} characters and NetBox's name column is {NAME_MAX}; \
                      refusing rather than truncating into a collision",
                     device_id.chars().count()
                 ),
             );
         }
 
-        match self.ensure_device(record, &device_id) {
+        match self.ensure_device(found, &device_id) {
             Ok(wrote) => wrote,
             Err(err) => refused(&device_id, err.why()),
         }
     }
 
     /// The four prerequisites, then the device itself.
-    fn ensure_device(&self, record: &Value, device_id: &str) -> Result<Wrote, Error> {
-        let make = text(record, "make");
-        let model = text(record, "model");
-        let class = text(record, "deviceClass");
+    fn ensure_device(&self, found: &Found, device_id: &str) -> Result<Wrote, Error> {
+        let make = found.make.clone();
+        let model = found.model.clone();
+        let class = found.class.clone();
 
         let manufacturer_name = if make.is_empty() || make == UNKNOWN_MAKE {
             UNKNOWN_MANUFACTURER.to_string()
@@ -299,7 +298,7 @@ impl Writer {
         // is scoped — two makers may both sell something called "Mini".
         let device_type = self.ensure_type(manufacturer, &model_name)?;
 
-        let desired = self.device_body(record, device_id, site, role, device_type);
+        let desired = self.device_body(found, device_id, site, role, device_type);
         // A device cannot reference an object that does not exist, so if any
         // prerequisite is still absent this is a rehearsal reporting a create.
         let pending = site.is_absent() || role.is_absent() || device_type.is_absent();
@@ -314,7 +313,7 @@ impl Writer {
     /// heard it, so a row in NetBox can be traced back to a sighting.
     fn device_body(
         &self,
-        record: &Value,
+        found: &Found,
         device_id: &str,
         site: Reference,
         role: Reference,
@@ -332,20 +331,23 @@ impl Writer {
             body.insert("asset_tag".into(), json!(device_id));
         }
 
-        let serial = text(record, "serial");
+        let serial = &found.serial;
         if !serial.is_empty() {
-            body.insert("serial".into(), json!(clip(&serial, SERIAL_MAX)));
+            body.insert("serial".into(), json!(clip(serial, SERIAL_MAX)));
         }
 
-        let protocol = text(record, "protocol");
-        let make = text(record, "make");
-        let model = text(record, "model");
-        let label = [make.as_str(), model.as_str()]
+        let protocol = &found.protocol;
+        let mut label = [found.make.as_str(), found.model.as_str()]
             .iter()
             .filter(|part| !part.is_empty() && **part != UNKNOWN_MAKE)
             .cloned()
             .collect::<Vec<_>>()
             .join(" ");
+        // A box with neither make nor model still has the name its hunter
+        // gave it, which is a better label than none.
+        if label.is_empty() {
+            label = found.name.clone();
+        }
         let description = if label.is_empty() {
             format!("discovered over {protocol}")
         } else {
@@ -356,14 +358,20 @@ impl Writer {
         // The provenance, in NetBox's own free-text field. It is the answer to
         // "why is this row here", asked six months from now by somebody who
         // was not at the bench.
+        //
+        // NO ONLINE / OFFLINE HERE, on purpose. Every field in this body is
+        // compared on the next run, and a word that flips with presence would
+        // turn every transition into a PATCH of the inventory of record.
         let mut comments = vec![format!("deviceId: {device_id}")];
-        for (label, key) in [("address", "address"), ("firmware", "firmware"), ("notes", "notes")] {
-            let value = text(record, key);
+        for (label, value) in [("address", &found.address), ("firmware", &found.firmware), ("notes", &found.notes)] {
             if !value.is_empty() {
                 comments.push(format!("{label}: {value}"));
             }
         }
-        comments.push("written by apkaudio-netbox from APK.audio/Discovery".to_string());
+        for prefix in &found.prefixes {
+            comments.push(format!("identity: {prefix}"));
+        }
+        comments.push("written by apkaudio-netbox from APK.audio/System/Protocols + APK.audio/Discovery".to_string());
         body.insert("comments".into(), json!(comments.join("\n")));
 
         body
@@ -670,12 +678,6 @@ pub fn slug(raw: &str) -> String {
     clip(&out, SLUG_MAX)
 }
 
-/// A string field, or `""`. Never `"null"` — a missing field and the text
-/// "null" are different facts.
-fn text(record: &Value, key: &str) -> String {
-    record.get(key).and_then(Value::as_str).unwrap_or("").trim().to_string()
-}
-
 /// Cut to a column width, by CHARACTERS and not bytes: NetBox counts
 /// characters, and slicing a multi-byte name at a byte index panics.
 fn clip(raw: &str, max: usize) -> String {
@@ -698,18 +700,24 @@ fn refused(device_id: &str, why: &str) -> Wrote {
 mod tests {
     use super::*;
 
-    fn record() -> Value {
-        json!({
-            "address": "TCPIP0::10.0.0.5::inst0::INSTR",
-            "deviceClass": "DMM",
-            "deviceId": "visa:HEWLETT-PACKARD.34401A.US36012345",
-            "make": "HEWLETT-PACKARD",
-            "model": "34401A",
-            "protocol": "visa",
-            "serial": "US36012345",
-            "notes": "6.5 digit multimeter",
-            "status": "identified"
-        })
+    fn record() -> Found {
+        Found {
+            address: "TCPIP0::10.0.0.5::inst0::INSTR".into(),
+            class: "DMM".into(),
+            device_id: "visa:HEWLETT-PACKARD.34401A.US36012345".into(),
+            make: "HEWLETT-PACKARD".into(),
+            model: "34401A".into(),
+            protocol: "visa".into(),
+            serial: "US36012345".into(),
+            notes: "6.5 digit multimeter".into(),
+            online: Some(true),
+            prefixes: vec!["APK.audio/System/Protocols/visa/Device/DMM/34401A/DevUS36012345".into()],
+            ..Found::default()
+        }
+    }
+
+    fn found(device_id: &str, protocol: &str) -> Found {
+        Found { device_id: device_id.into(), protocol: protocol.into(), ..Found::default() }
     }
 
     /// A slug is legal for NetBox whatever it was made from — the character
@@ -738,7 +746,7 @@ mod tests {
     fn an_overlong_device_id_is_refused_rather_than_truncated() {
         let writer = Writer::new("http://127.0.0.1:1", "", "", "Bench", true);
         let long = format!("dnssd:{}", "a".repeat(NAME_MAX));
-        let wrote = writer.write_record(&json!({ "deviceId": long }));
+        let wrote = writer.write_device(&found(&long, "dnssd"));
         assert_eq!(wrote.outcome, Outcome::Refused);
         assert!(wrote.why.unwrap().contains("refusing rather than truncating"));
     }
@@ -748,7 +756,7 @@ mod tests {
     #[test]
     fn a_record_without_an_id_is_refused() {
         let writer = Writer::new("http://127.0.0.1:1", "", "", "Bench", true);
-        let wrote = writer.write_record(&json!({ "make": "Sony" }));
+        let wrote = writer.write_device(&Found { make: "Sony".into(), ..Found::default() });
         assert_eq!(wrote.outcome, Outcome::Refused);
         assert_eq!(wrote.device_id, "");
     }
@@ -771,6 +779,8 @@ mod tests {
         assert!(comments.contains("deviceId: visa:HEWLETT-PACKARD.34401A.US36012345"));
         assert!(comments.contains("TCPIP0::10.0.0.5::inst0::INSTR"));
         assert!(comments.contains("apkaudio-netbox"));
+        assert!(comments.contains("identity: APK.audio/System/Protocols/visa/Device/DMM/34401A/DevUS36012345"));
+        assert!(!comments.contains("online"), "presence must not reach a compared field");
     }
 
     /// An id past the asset-tag column leaves the field OUT rather than
@@ -782,7 +792,7 @@ mod tests {
         // 52 characters: too long for asset_tag, short enough for name.
         let id = format!("dnssd:{}", "b".repeat(46));
         assert!(id.chars().count() > ASSET_TAG_MAX && id.chars().count() <= NAME_MAX);
-        let body = writer.device_body(&json!({ "deviceId": id, "protocol": "dnssd" }), &id,
+        let body = writer.device_body(&found(&id, "dnssd"), &id,
             Reference::Have(1), Reference::Have(2), Reference::Have(3));
         assert_eq!(body["name"], json!(id));
         assert!(!body.contains_key("asset_tag"), "a too-long id reached asset_tag");
@@ -793,13 +803,12 @@ mod tests {
     #[test]
     fn a_makeless_record_is_filed_under_a_named_gap() {
         let writer = Writer::new("http://127.0.0.1:1", "", "", "Bench", true);
-        let raw = json!({
-            "deviceId": "dnssd:AMS2-N-42-02-E8.local",
-            "make": "-",
-            "model": "AMS2-N-42-02-E8.local",
-            "deviceClass": "Audio Interface",
-            "protocol": "dnssd"
-        });
+        let raw = Found {
+            make: "-".into(),
+            model: "AMS2-N-42-02-E8.local".into(),
+            class: "Audio Interface".into(),
+            ..found("dnssd:AMS2-N-42-02-E8.local", "dnssd")
+        };
         let body = writer.device_body(&raw, "dnssd:AMS2-N-42-02-E8.local",
             Reference::Have(1), Reference::Have(2), Reference::Have(3));
         // The `-` must not reach the readable label.
@@ -962,12 +971,14 @@ mod tests {
         assert!(said.contains("nothing"), "{said}");
     }
 
-    /// `text` never turns a missing field into the word "null".
+    /// A box with no make and no model is labelled by the name its hunter
+    /// gave it, rather than by nothing.
     #[test]
-    fn a_missing_field_is_empty_not_the_word_null() {
-        let raw = json!({ "serial": Value::Null, "make": "  Sony  " });
-        assert_eq!(text(&raw, "serial"), "");
-        assert_eq!(text(&raw, "absent"), "");
-        assert_eq!(text(&raw, "make"), "Sony");
+    fn a_nameonly_device_is_labelled_by_its_name() {
+        let writer = Writer::new("http://127.0.0.1:1", "", "", "Bench", true);
+        let raw = Found { name: "Midi Through".into(), ..found("midi:Midi-Through", "midi") };
+        let body = writer.device_body(&raw, "midi:Midi-Through",
+            Reference::Have(1), Reference::Have(2), Reference::Have(3));
+        assert_eq!(body["description"], "Midi Through — discovered over midi");
     }
 }

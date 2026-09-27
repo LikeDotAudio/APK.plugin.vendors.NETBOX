@@ -119,17 +119,20 @@ pub fn self_test(depth: Depth) -> Report {
     report.record(Check::from_result(
         "an_overlong_id_is_refused_not_truncated",
         Depth::Own,
-        "a deviceId past the name column cannot silently merge two instruments",
+        "a device id past the name column cannot silently merge two instruments",
         {
             // A DRY-RUN writer, always — see the module header. This reaches
             // no socket: the refusal happens before any request is built.
             let writer = crate::sync::Writer::new(crate::api::DEFAULT_BASE, "", "", "x", true);
             let long = format!("dnssd:{}", "a".repeat(crate::sync::NAME_MAX));
-            let wrote = writer.write_record(&serde_json::json!({ "deviceId": long }));
+            let wrote = writer.write_device(&crate::discovered::Found {
+                device_id: long,
+                ..Default::default()
+            });
             if wrote.outcome == crate::sync::Outcome::Refused {
                 Ok(())
             } else {
-                Err(format!("an overlong deviceId was {}", wrote.outcome.word()))
+                Err(format!("an overlong device id was {}", wrote.outcome.word()))
             }
         },
     ));

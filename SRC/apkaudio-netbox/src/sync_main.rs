@@ -3,29 +3,37 @@
 //! `netbox-sync` — every discovered instrument on this bench, written into
 //! NetBox as a device.
 //!
-//! WHAT THIS OWNS. One broker subscription to `APK.audio/Discovery/+/+`, the
-//! drain that decides when the retained backlog has been seen, and the summary
-//! it prints. The mapping itself is `sync::Writer`, and every write goes
+//! WHAT THIS OWNS. Two broker subscriptions — the presence documents and the
+//! identity subtree beside them — the drain that decides when the retained
+//! backlog has been seen, and the summary it prints. The join is
+//! `discovered.rs`; the mapping is `sync::Writer`, and every write goes
 //! through it.
 //!
 //! ## Why it reads the bus and not the hunters
 //!
 //! Thirteen agents discover things on this bench — dnssd, chromecast, visa,
-//! ptp, avb, printers, appletv, playstation — and every one of them already
-//! publishes the SAME document, retained, at
-//! `APK.audio/Discovery/{protocol}/{deviceId}`. That topic is the contract
-//! `contracts/src/topics/tree.ts` declares and `device_publish.rs` writes; a
-//! program that instead asked each hunter directly would be a fourteenth
-//! opinion about what a sighting is, and would need a new integration for every
-//! protocol added. Reading the bus means a hunter written next year lands in
-//! NetBox with no change here.
+//! ptp, avb, printers, appletv, playstation — and every one of them publishes
+//! the same TWO things, retained: its presence at
+//! `APK.audio/Discovery/{protocol}/{deviceId}` (status only since
+//! PLAN-3318.01) and its identity under
+//! `APK.audio/System/Protocols/{proto}/Device/…`, tied by a `presence_topic`
+//! link the plugin runner writes. A program that instead asked each hunter
+//! directly would be a fourteenth opinion about what a sighting is, and would
+//! need a new integration for every protocol added. Reading the bus means a
+//! hunter written next year lands in NetBox with no change here.
+//!
+//! Reading the presence topic ALONE is what this binary did until
+//! PLAN-3367.01, and it wrote nothing: every document had lost its `deviceId`,
+//! every one was skipped with a warning, and the run reported zero.
 //!
 //! ## Retained means the backlog arrives at once
 //!
 //! Every one of those topics is retained, so subscribing delivers the whole
-//! known bench in a burst and then goes quiet. That is why `--once` is not a
-//! poll but a DRAIN: it takes what arrives, waits `--settle` seconds for the
-//! burst to end, writes it, and exits. Without a settle window a subscriber
+//! known bench in a burst. That is why `--once` is not a poll but a DRAIN: it
+//! takes what arrives, waits `--settle` seconds after the last RETAINED
+//! message, writes it, and exits. Only a retained message moves the clock —
+//! the identity subtree also carries every VISA reading live, and a drain that
+//! waited for the bus to go quiet would wait for the deadline every time. Without a settle window a subscriber
 //! reliably sees the first few records and exits before the rest arrive — a
 //! sync that silently does a third of its job.
 //!
@@ -44,15 +52,11 @@
 //! discovered. A quiet network is not an empty rack — see `sync.rs`'s header.
 
 use apkaudio_netbox::api;
+use apkaudio_netbox::discovered::{Discovered, Harvest, IDENTITY_WILDCARD, PRESENCE_WILDCARD};
 use apkaudio_netbox::sync::{Outcome, Writer, Wrote};
 use clap::Parser;
 use rumqttc::{Client, Event, MqttOptions, Packet, QoS};
-use serde_json::Value;
-use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
-
-/// Every hunter's sighting, retained. The contract topic, not a guess.
-const DISCOVERY_WILDCARD: &str = "APK.audio/Discovery/+/+";
 
 #[derive(Parser)]
 #[command(name = "netbox-sync")]
@@ -129,26 +133,36 @@ fn main() {
     }
 
     eprintln!(
-        "🔎 [NETBOX-SYNC] {}:{} {} -> {} site {:?}{}",
+        "🔎 [NETBOX-SYNC] {}:{} {} + {} -> {} site {:?}{}",
         cli.broker,
         cli.broker_port,
-        DISCOVERY_WILDCARD,
+        PRESENCE_WILDCARD,
+        IDENTITY_WILDCARD,
         cli.netbox,
         cli.site,
         if cli.dry_run { "  (DRY RUN — nothing will be written)" } else { "" }
     );
 
-    let records = drain(&cli);
+    let harvest = drain(&cli);
+    let records = &harvest.devices;
+    // ONE LINE FOR WHAT WAS LEFT OUT, not one per document. A bare link or an
+    // unlinked presence is the bus being partial, not an error in this run.
+    eprintln!(
+        "🔗 [NETBOX-SYNC] {} identified, {} linked without identity, {} presence without a link",
+        records.len(),
+        harvest.unidentified,
+        harvest.unlinked,
+    );
     if records.is_empty() {
         eprintln!(
-            "⚠️  [NETBOX-SYNC] no discovered instruments on {}:{}. Is a hunter running?",
+            "⚠️  [NETBOX-SYNC] no identified devices on {}:{}. Is a hunter running?",
             cli.broker, cli.broker_port
         );
     }
 
     let mut wrote: Vec<Wrote> = Vec::new();
-    for (device_id, record) in &records {
-        let one = writer.write_record(record);
+    for (device_id, found) in records {
+        let one = writer.write_device(found);
         match one.outcome {
             Outcome::Refused => eprintln!("❌ [NETBOX-SYNC] {device_id}: {}", one.why.clone().unwrap_or_default()),
             Outcome::Created => eprintln!("✅ [NETBOX-SYNC] {device_id}: created"),
@@ -164,6 +178,8 @@ fn main() {
         "site": cli.site,
         "dryRun": cli.dry_run,
         "discovered": records.len(),
+        "unidentified": harvest.unidentified,
+        "unlinked": harvest.unlinked,
         "created": tally(Outcome::Created),
         "updated": tally(Outcome::Updated),
         "unchanged": tally(Outcome::Unchanged),
@@ -179,13 +195,18 @@ fn main() {
     }
 }
 
-/// Every retained sighting, keyed by `deviceId` so a republish during the
-/// drain replaces rather than duplicates.
+/// Every retained presence document and identity topic, joined.
 ///
-/// The map is a `BTreeMap` and not a `HashMap` so the write order is stable
-/// across runs — a diff of two `netbox-sync` outputs should show what changed
-/// on the bench, not what order a hasher happened to pick.
-fn drain(cli: &Cli) -> BTreeMap<String, Value> {
+/// The join keys on the presence id in a `BTreeMap`, so the write order is
+/// stable across runs — a diff of two `netbox-sync` outputs should show what
+/// changed on the bench, not what order a hasher happened to pick.
+///
+/// THE IDENTITY SUBTREE IS SUBSCRIBED AT QoS 0, and that is measured. It
+/// replays ~2,200 retained topics on this bench; at QoS 1 mosquitto queues each
+/// one and drops what passes `max_queued_messages` (1000 by default), which on
+/// 2026-09-27 cost the NMOS bridge the Dante and PlayStation leaves. A QoS 0
+/// replay is written straight to the socket.
+fn drain(cli: &Cli) -> Harvest {
     let mut options = MqttOptions::new(
         format!("apkaudio-netbox-sync-{}", std::process::id()),
         &cli.broker,
@@ -197,63 +218,55 @@ fn drain(cli: &Cli) -> BTreeMap<String, Value> {
     }
 
     let (client, mut connection) = Client::new(options, 64);
-    if let Err(err) = client.subscribe(DISCOVERY_WILDCARD, QoS::AtLeastOnce) {
-        fail(&format!("cannot subscribe to {DISCOVERY_WILDCARD}: {err}"));
+    for (filter, qos) in [(PRESENCE_WILDCARD, QoS::AtLeastOnce), (IDENTITY_WILDCARD, QoS::AtMostOnce)] {
+        if let Err(err) = client.subscribe(filter, qos) {
+            fail(&format!("cannot subscribe to {filter}: {err}"));
+        }
     }
 
-    let mut found: BTreeMap<String, Value> = BTreeMap::new();
+    let mut joined = Discovered::new();
+    let mut retained = 0usize;
     let started = Instant::now();
-    let mut last_message = Instant::now();
+    let mut last_retained = Instant::now();
     let settle = Duration::from_secs(cli.settle.max(1));
     let deadline = Duration::from_secs(cli.deadline.max(1));
 
-    for event in connection.iter() {
-        match event {
-            Ok(Event::Incoming(Packet::Publish(publish))) => {
-                last_message = Instant::now();
-                // A retained topic is cleared by publishing an EMPTY payload to
-                // it. That is a hunter saying the device is gone, not a record,
-                // and parsing it would produce a spurious refusal.
-                if publish.payload.is_empty() {
-                    continue;
+    loop {
+        // A timed receive rather than `iter()`: a bus that goes completely
+        // silent after the burst must still end the drain on `settle`.
+        match connection.recv_timeout(settle) {
+            Ok(Ok(Event::Incoming(Packet::Publish(publish)))) => {
+                if publish.retain {
+                    retained += 1;
+                    last_retained = Instant::now();
                 }
-                let Ok(record) = serde_json::from_slice::<Value>(&publish.payload) else {
-                    eprintln!("⚠️  [NETBOX-SYNC] {} is not JSON, skipped", publish.topic);
-                    continue;
-                };
-                let Some(device_id) = record.get("deviceId").and_then(Value::as_str) else {
-                    eprintln!("⚠️  [NETBOX-SYNC] {} carries no deviceId, skipped", publish.topic);
-                    continue;
-                };
-                if let Some(only) = &cli.protocol
-                    && record.get("protocol").and_then(Value::as_str) != Some(only.as_str())
-                {
-                    continue;
-                }
-                found.insert(device_id.to_string(), record);
+                // Live messages still fold in — a leaf that changed during the
+                // drain is newer than its retained copy.
+                joined.ingest(&publish.topic, &publish.payload);
             }
-            Ok(_) => {}
-            Err(err) => {
+            Ok(Ok(_)) => {}
+            Ok(Err(err)) => {
                 // A broker that is not there is worth saying once, rather than
                 // spinning silently until the deadline.
                 eprintln!("⚠️  [NETBOX-SYNC] broker: {err}");
                 std::thread::sleep(Duration::from_millis(250));
             }
+            Err(_) => {}
         }
 
         // The burst has ended, or we have waited long enough. Checked after
-        // every event rather than on a timer so a quiet bus exits promptly.
-        if !found.is_empty() && last_message.elapsed() >= settle {
+        // every event and every timeout, so a quiet bus exits promptly.
+        if retained > 0 && last_retained.elapsed() >= settle {
             break;
         }
         if started.elapsed() >= deadline {
-            eprintln!("⚠️  [NETBOX-SYNC] deadline reached with {} record(s)", found.len());
+            eprintln!("⚠️  [NETBOX-SYNC] deadline reached after {retained} retained message(s)");
             break;
         }
     }
 
     let _ = client.disconnect();
-    found
+    joined.harvest(cli.protocol.as_deref())
 }
 
 fn fail(why: &str) -> ! {

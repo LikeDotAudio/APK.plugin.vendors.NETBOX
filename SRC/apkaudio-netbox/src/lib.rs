@@ -38,6 +38,7 @@
 
 pub mod api;
 pub mod dcim;
+pub mod discovered;
 pub mod publish;
 pub mod sync;
 
