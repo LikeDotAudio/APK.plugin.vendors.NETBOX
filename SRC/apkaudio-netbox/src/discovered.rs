@@ -29,7 +29,7 @@
 //! "Unknown / Discovered" is an inventory row nobody can use. Such links are
 //! COUNTED — `unidentified` in the summary — and not warned about one by one.
 //!
-//! Twin: `PROTOCOL:discovery:NMOS/SRC/bridge/src/discovered.rs`, which is the
+//! Twin: `PROTOCOL.discovery.NMOS/SRC/bridge/src/discovered.rs`, which is the
 //! same join held live rather than drained. The field names below are the
 //! wire's; which hunter writes which is recorded nowhere here.
 
@@ -39,7 +39,7 @@ use std::collections::BTreeMap;
 
 pub const DISCOVERY_ROOT: &str = "APK.audio/Discovery/";
 pub const PROTOCOLS_ROOT: &str = "APK.audio/System/Protocols/";
-/// Twin: `discovery/SRC/RUNNER/src/presence/mod.rs` `LINK_LEAF`.
+/// Twin: `DISCOVERY.Engine/SRC/RUNNER/src/presence/mod.rs` `LINK_LEAF`.
 pub const LINK_LEAF: &str = "presence_topic";
 
 /// What the drain subscribes to: the presence documents, and the identity

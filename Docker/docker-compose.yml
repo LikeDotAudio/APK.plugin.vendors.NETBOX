@@ -1,9 +1,9 @@
-# PLUGIN:NETBOX — NetBox — the DCIM agent, plus the opt-in bus-to-NetBox sync.
-#     COMPOSE_PROFILES=vendors docker compose -f 'PODS/POD:THICK/plugin/PLUGIN:NETBOX/Docker/docker-compose.yml' up -d --build
+# PLUGIN.NETBOX — NetBox — the DCIM agent, plus the opt-in bus-to-NetBox sync.
+#     COMPOSE_PROFILES=vendors docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.NETBOX/Docker/docker-compose.yml' up -d --build
 # Normally started with the other plugins, by node role (see discovery):
-#     COMPOSE_PROFILES=discovery,l2 docker compose -f 'PODS/POD:THICK/discovery/Docker/docker-compose.yml' up -d
+#     COMPOSE_PROFILES=discovery,l2 docker compose -f 'PODS/POD.THICK/DISCOVERY.Engine/Docker/docker-compose.yml' up -d
 # The image, the capability floor, the broker variables and the healthcheck are
-# the base service in discovery/Docker/plugin-base.yml; this file says
+# the base service in DISCOVERY.Engine/Docker/plugin-base.yml; this file says
 # only what is THIS plugin's. No bind mounts, so no `bind:` sub-key to carry.
 
 # ONE PROJECT WITH THE REST (`apk-audio`), so the plugins clump with the node.
@@ -12,7 +12,7 @@ name: apk-audio
 services:
   netbox:
     extends:
-      file: "../../../discovery/Docker/plugin-base.yml"
+      file: "../../../DISCOVERY.Engine/Docker/plugin-base.yml"
       service: plugin-bridge
     container_name: Plugin-NETBOX
     command: ["netbox-agent", "--netbox", "${APK_NETBOX_URL:-http://host.docker.internal:8081}"]
@@ -28,7 +28,7 @@ services:
   # needs NETBOX_API_TOKEN_WRITE; `restart: "no"` because it drains and exits.
   netbox-sync:
     extends:
-      file: "../../../discovery/Docker/plugin-base.yml"
+      file: "../../../DISCOVERY.Engine/Docker/plugin-base.yml"
       service: plugin-bridge
     container_name: Plugin-NETBOX-Sync
     command: ["netbox-sync", "--broker", "${APK_PLUGIN_BRIDGE_MQTT_HOST:-broker}", "--broker-port", "${APK_BAREMETAL_MQTT_PORT:-1883}", "--netbox", "${APK_NETBOX_URL:-http://host.docker.internal:8081}"]

@@ -2,7 +2,7 @@
 name = "apkaudio-netbox"
 version = "0.1.0"
 edition.workspace = true
-workspace = "../../../../discovery/SRC"
+workspace = "../../../../DISCOVERY.Engine/SRC"
 
 # The bare-metal half of the bench's NetBox. This crate is the ONLY thing in
 # the workspace that authenticates to a NetBox REST API, and it READS ONLY:
@@ -13,7 +13,7 @@ workspace = "../../../../discovery/SRC"
 # NetBox is the opposite direction: it is the written-down answer to "what is
 # on the bench, and where", and this crate puts that answer on the DataBus so a
 # display does not have to hold a NetBox session to draw a rack. The stack it
-# reaches is `APK:PODS/DATABASE:server:NETBOX/Docker/docker-compose.yml`, five upstream
+# reaches is `APK:PODS/DATABASE.server.NETBOX/Docker/docker-compose.yml`, five upstream
 # containers on `127.0.0.1:8081`.
 #
 # TWO BINARIES AND ONE LIBRARY, the same split both switch crates state their
@@ -31,9 +31,9 @@ workspace = "../../../../discovery/SRC"
 # fixed for `Vendors/Netgear`. Starting at the right depth costs nothing.
 [dependencies]
 # The runner every plugin container is built on (PLAN-3316.01 step 7).
-apk-plugin-runner = { path = "../../../../discovery/SRC/RUNNER" }
+apk-plugin-runner = { path = "../../../../DISCOVERY.Engine/SRC/RUNNER" }
 # ureq rather than reqwest, for the reason `apkaudio-netgear` and
-apkaudio-maclookup = { path = "../../../../LIBRARY/lib:MAC_LOOKUP/SRC" }
+apkaudio-maclookup = { path = "../../../../LIBRARY/LIB.MAC_LOOKUP/SRC" }
 # asks a handful of questions and exits. There is no runtime to borrow.
 #
 # NO TLS FEATURE, and that is a statement rather than an omission. The stack
@@ -53,7 +53,7 @@ clap = { version = "4.5", features = ["derive"] }
 # what lets `publish.rs` assert its topics PARSE rather than assert they look
 # right.
 rumqttc = "0.24"
-apkaudio-contracts = { path = "../../../../BareMetal/SRC/contracts/rust" }
+apkaudio-contracts = { path = "../../../../NODE.BareMetal/SRC/contracts/rust" }
 
 [lib]
 name = "apkaudio_netbox"
