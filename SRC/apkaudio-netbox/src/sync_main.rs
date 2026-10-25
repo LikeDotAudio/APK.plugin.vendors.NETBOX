@@ -228,6 +228,7 @@ fn drain(cli: &Cli) -> Harvest {
     let mut retained = 0usize;
     let started = Instant::now();
     let mut last_retained = Instant::now();
+    let mut seen_retained = std::collections::HashSet::<String>::new();
     let settle = Duration::from_secs(cli.settle.max(1));
     let deadline = Duration::from_secs(cli.deadline.max(1));
 
@@ -239,10 +240,18 @@ fn drain(cli: &Cli) -> Harvest {
                 if publish.retain {
                     retained += 1;
                     last_retained = Instant::now();
+                    seen_retained.insert(publish.topic.clone());
+                    joined.ingest(&publish.topic, &publish.payload);
+                } else if seen_retained.contains(&publish.topic) {
+                    // A live message still folds in where it UPDATES a retained
+                    // leaf — it is newer than the retained copy. A topic that is
+                    // only ever live (dnssd retains nothing, and restates its
+                    // `address` every 30–120 s) is left out: whether it landed in
+                    // this drain's window is timing, and a field that comes and
+                    // goes with timing PATCHed the device on every run
+                    // (measured 2026-10-25, dnssd:APK-Shop.local, run after run).
+                    joined.ingest(&publish.topic, &publish.payload);
                 }
-                // Live messages still fold in — a leaf that changed during the
-                // drain is newer than its retained copy.
-                joined.ingest(&publish.topic, &publish.payload);
             }
             Ok(Ok(_)) => {}
             Ok(Err(err)) => {

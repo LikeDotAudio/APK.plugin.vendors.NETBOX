@@ -15,7 +15,7 @@ services:
       file: "../../../DISCOVERY.Engine/Docker/plugin-base.yml"
       service: plugin-bridge
     container_name: Plugin-NETBOX
-    command: ["netbox-agent", "--netbox", "${APK_NETBOX_URL:-http://host.docker.internal:8081}"]
+    command: ["netbox-agent", "--netbox", "${APK_NETBOX_URL:-http://Netbox-App:8080}"]
     # No --broker: the runner dials MQTT_HOST/MQTT_PORT from plugin-base.yml.
     profiles: [vendors]
     environment:
@@ -31,7 +31,7 @@ services:
       file: "../../../DISCOVERY.Engine/Docker/plugin-base.yml"
       service: plugin-bridge
     container_name: Plugin-NETBOX-Sync
-    command: ["netbox-sync", "--broker", "${APK_PLUGIN_BRIDGE_MQTT_HOST:-broker}", "--broker-port", "${APK_BAREMETAL_MQTT_PORT:-1883}", "--netbox", "${APK_NETBOX_URL:-http://host.docker.internal:8081}"]
+    command: ["netbox-sync", "--broker", "${APK_PLUGIN_BRIDGE_MQTT_HOST:-broker}", "--broker-port", "${APK_BAREMETAL_MQTT_PORT:-1883}", "--netbox", "${APK_NETBOX_URL:-http://Netbox-App:8080}"]
     profiles: [netbox-sync]
     restart: "no"
     environment:

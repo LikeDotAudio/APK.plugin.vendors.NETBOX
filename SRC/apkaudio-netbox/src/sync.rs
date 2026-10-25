@@ -365,7 +365,7 @@ impl Writer {
         let mut comments = vec![format!("deviceId: {device_id}")];
         for (label, value) in [("address", &found.address), ("firmware", &found.firmware), ("notes", &found.notes)] {
             if !value.is_empty() {
-                comments.push(format!("{label}: {value}"));
+                comments.push(format!("{label}: {}", stable_addresses(value)));
             }
         }
         for prefix in &found.prefixes {
@@ -696,8 +696,47 @@ fn refused(device_id: &str, why: &str) -> Wrote {
     }
 }
 
+
+/// An address list as a field that compares equal run to run.
+///
+/// Measured 2026-10-25: a host the hunters see by every address it has (the
+/// bench itself, `dnssd:APK-Shop.local`) listed its link-local addresses with
+/// their interface — `fe80::…%veth6e081bf` — and a veth exists only while its
+/// container does, so the list grew and shrank with every container restart
+/// and the device was PATCHed on every sync. An interface-scoped address names
+/// nothing outside this host; it is dropped, and what is left is deduplicated
+/// and sorted. Text that is not an address list (`reachable at …` is one with
+/// a prefix) is returned unchanged.
+fn stable_addresses(value: &str) -> String {
+    const PREFIX: &str = "reachable at ";
+    let (prefix, list) = match value.strip_prefix(PREFIX) {
+        Some(rest) => (PREFIX, rest),
+        None => ("", value),
+    };
+    let items: Vec<&str> = list.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+    let is_address = |item: &&str| item.split('%').next().is_some_and(|ip| ip.parse::<std::net::IpAddr>().is_ok());
+    if items.is_empty() || !items.iter().all(is_address) {
+        return value.to_string();
+    }
+    let mut kept: Vec<&str> = items.into_iter().filter(|item| !item.contains('%')).collect();
+    kept.sort_unstable();
+    kept.dedup();
+    format!("{prefix}{}", kept.join(", "))
+}
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn address_lists_are_stable_across_container_churn() {
+        let a = "127.0.0.1, 44.44.44.168, fe80::1%veth0c86dc8, ::1, fe80::2%br-114a9b12a7ba, 172.18.0.1";
+        let b = "172.18.0.1, ::1, 127.0.0.1, fe80::9%vethb6c0d9a, 44.44.44.168";
+        assert_eq!(stable_addresses(a), stable_addresses(b));
+        assert_eq!(stable_addresses(a), "127.0.0.1, 172.18.0.1, 44.44.44.168, ::1");
+        assert_eq!(stable_addresses(&format!("reachable at {a}")), format!("reachable at {}", stable_addresses(b)));
+        // not an address list: left as the hunter said it
+        assert_eq!(stable_addresses("TCPIP0::10.0.0.5::inst0::INSTR"), "TCPIP0::10.0.0.5::inst0::INSTR");
+        assert_eq!(stable_addresses("v1.2, build 7"), "v1.2, build 7");
+    }
+
     use super::*;
 
     fn record() -> Found {
