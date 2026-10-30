@@ -77,7 +77,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// |---|---|
 /// | `Server:Netbox/docker-compose.yml` | docker, publishing the port — the origin of the fact |
 /// | `docker scripts/endpoints.sh` | three `emit_endpoint Netbox-App` rows; the dashboard, `apps.sh`, `api.sh` and `netbox_probe.py` all resolve through it |
-/// | `config.ini` beside this crate | the orchestrator's module config, not this crate's code |
+/// | `config.ini` beside this crate | published by apk-plugin-runner as the module's config, not read by this crate's code |
 /// | here | this crate, which must build with no shell in reach |
 ///
 /// `Server:Netbox/netbox_probe.py` was the fifth until PLAN-687.01 and is not

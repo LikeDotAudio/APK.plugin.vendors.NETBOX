@@ -9,12 +9,13 @@
 //! topic grammar testable without a bus and without a NetBox.
 //!
 //! THE FAMILY IS NOT NEW. `APK.audio/System/Protocols/{proto}/{...path}` is
-//! already in the grammar, and `Core/orchestrator/src/broker.rs`'s
-//! `protocol_token()` reads this crate's folder — `apkaudio-netbox` — as the
-//! token `netbox`, which is what `mqtt.rs`'s `module_topic()` defaults the
-//! published config to. So the family here is the one the orchestrator was
-//! already going to choose rather than a second opinion about it, and
-//! `parses_as_the_protocols_family` below is that claim as a test.
+//! already in the grammar, and `netbox-agent` registers with the plugin
+//! runner under the token `netbox` (`src/agent.rs`), from which
+//! `apk_plugin_runner::module_topic()` derives the published config's family
+//! `APK.audio/System/Protocols/netbox` (`config.ini` declares no `topic` key).
+//! So the family here is the one the runner already chooses rather than a
+//! second opinion about it, and `parses_as_the_protocols_family` below is that
+//! claim as a test.
 //!
 //! WHY `Device/` FOR A SERVER. It is the path head `apkaudio-netgear`,
 //! `apkaudio-trendnet`, `apkaudio-visa` and `apkaudio-ptp` already use for a

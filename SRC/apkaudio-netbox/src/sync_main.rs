@@ -29,9 +29,10 @@
 //! ## Retained means the backlog arrives at once
 //!
 //! Every one of those topics is retained, so subscribing delivers the whole
-//! known bench in a burst. That is why `--once` is not a poll but a DRAIN: it
-//! takes what arrives, waits `--settle` seconds after the last RETAINED
-//! message, writes it, and exits. Only a retained message moves the clock —
+//! known bench in a burst. That is why every run is a DRAIN, not a poll —
+//! there is no loop and no `--once` flag: it takes what arrives, waits
+//! `--settle` seconds after the last RETAINED message (bounded by
+//! `--deadline`), writes it, and exits. Only a retained message moves the clock —
 //! the identity subtree also carries every VISA reading live, and a drain that
 //! waited for the bus to go quiet would wait for the deadline every time. Without a settle window a subscriber
 //! reliably sees the first few records and exits before the rest arrive — a

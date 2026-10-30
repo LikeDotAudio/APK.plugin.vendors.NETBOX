@@ -38,11 +38,12 @@
 //! a fact this process successfully published, so it exits 0 with
 //! `reachable: false` on the bus. Only a local failure exits 1.
 //!
-//! ONE PROCESS, ONE NETBOX. NOTHING ON THIS BENCH SUPERVISES IT YET —
-//! `agents.json` starts no vendor binary and `rig_up.sh` starts none either,
-//! which is PLAN-392.01, carved against `netgear-agent` and true of this one
-//! the moment it existed. Until that plan closes, this runs from a shell or
-//! from compose and stops when the shell does.
+//! ONE PROCESS, ONE NETBOX, SUPERVISED BY THE RUNNER AND DOCKER. Without
+//! `--once`, `main` hands `run` to `apk_plugin_runner::serve`, which owns the
+//! broker session, the retained config and the last will, and exits the
+//! process when `run` returns or panics; compose (`Docker/docker-compose.yml`,
+//! container `Plugin-NETBOX`, profile `vendors`) restarts it. Only `--once`
+//! runs bare, from a shell, and stops when it is done.
 
 use apkaudio_contracts::agent_state::{agent_topic, AgentReport, AGENT_LEAF_STATE};
 use apkaudio_contracts::topics::MQTT_DEFAULT_PORT;
@@ -91,8 +92,8 @@ fn now_ms() -> i64 {
 /// ON THE PLUGIN RUNNER since PLAN-3316.01 step 7: the runner owns the
 /// module-level parts every plugin has — the retained `config`, the
 /// `incoming/state` will, the `incoming/api` self-description and the self test
-/// (`apkaudio_netbox::self_test`), which is what let the orchestrator's `REGISTRY` drop
-/// `netbox`. The broker is then the runner's (`MQTT_HOST`/`MQTT_PORT`, as for
+/// (`apkaudio_netbox::self_test`) — the parts the retired orchestrator's
+/// `REGISTRY` used to hold for `netbox`. The broker is then the runner's (`MQTT_HOST`/`MQTT_PORT`, as for
 /// every plugin); `--broker`/`--broker-port` are read only by `--once`.
 /// This agent's own `Agent/state` will below is unchanged.
 fn main() {
