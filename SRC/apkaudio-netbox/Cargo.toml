@@ -1,9 +1,7 @@
 [package]
 name = "apkaudio-netbox"
 version = "0.1.0"
-edition.workspace = true
-workspace = "../../../../DISCOVERY.Engine/SRC"
-
+edition = "2024"
 # The bare-metal half of the bench's NetBox. This crate is the ONLY thing in
 # the workspace that authenticates to a NetBox REST API, and it READS ONLY:
 # there is no POST, PATCH or DELETE in `api.rs` and there must not be one.
@@ -31,9 +29,9 @@ workspace = "../../../../DISCOVERY.Engine/SRC"
 # fixed for `Vendors/Netgear`. Starting at the right depth costs nothing.
 [dependencies]
 # The runner every plugin container is built on (PLAN-3316.01 step 7).
-apk-plugin-runner = { path = "../../../../DISCOVERY.Engine/SRC/RUNNER" }
+apk-plugin-runner = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.1" }
 # ureq rather than reqwest, for the reason `apkaudio-netgear` and
-apkaudio-maclookup = { path = "../../../../LIBRARY/LIB.MAC_LOOKUP/SRC" }
+apkaudio-maclookup = { git = "https://github.com/LikeDotAudio/APK.plugin.protocol.MAC_LOOKUP", rev = "7ba39dd001fea80828ac310280fc3b4b5c180cb3" }
 # asks a handful of questions and exits. There is no runtime to borrow.
 #
 # NO TLS FEATURE, and that is a statement rather than an omission. The stack
@@ -53,7 +51,7 @@ clap = { version = "4.5", features = ["derive"] }
 # what lets `publish.rs` assert its topics PARSE rather than assert they look
 # right.
 rumqttc = "0.24"
-apkaudio-contracts = { path = "../../../../NODE.BareMetal/SRC/contracts/rust" }
+apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.1" }
 
 [lib]
 name = "apkaudio_netbox"
