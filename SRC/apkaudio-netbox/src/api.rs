@@ -86,9 +86,11 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 ///
 /// This one is not lifted into a shared constant because the two trees do not
 /// share a language, and this crate must compile on a box with no checkout of
-/// the shell scripts beside it. `docker scripts/endpoints.sh` is what settles
-/// a disagreement.
-pub const DEFAULT_BASE: &str = "http://127.0.0.1:8081";
+/// the shell scripts beside it. The compose `ports:` line is what settles a
+/// disagreement, and the root `./.apk.scripts/check.sh netbox-port` lane fails
+/// when this, `config.ini`, `endpoints.sh` or WEB.OsApi's default does not match
+/// it (`8081` moved to `8082` on 2026-10-30: a host service took 8081).
+pub const DEFAULT_BASE: &str = "http://127.0.0.1:8082";
 
 /// The environment variables holding a READ token, in the order they are tried.
 ///
@@ -422,19 +424,19 @@ mod tests {
     /// token and is not.
     #[test]
     fn a_path_gets_the_slash_netbox_insists_on() {
-        let client = Client::new("http://127.0.0.1:8081", "");
-        assert_eq!(client.url_for("dcim/devices"), "http://127.0.0.1:8081/api/dcim/devices/");
-        assert_eq!(client.url_for("/dcim/devices/"), "http://127.0.0.1:8081/api/dcim/devices/");
-        assert_eq!(client.url_for("status/"), "http://127.0.0.1:8081/api/status/");
+        let client = Client::new("http://127.0.0.1:8082", "");
+        assert_eq!(client.url_for("dcim/devices"), "http://127.0.0.1:8082/api/dcim/devices/");
+        assert_eq!(client.url_for("/dcim/devices/"), "http://127.0.0.1:8082/api/dcim/devices/");
+        assert_eq!(client.url_for("status/"), "http://127.0.0.1:8082/api/status/");
     }
 
     /// A base with a trailing slash must not produce a doubled one — an empty
     /// path level is not the same URL and NetBox does not serve it.
     #[test]
     fn a_trailing_slash_on_the_base_is_absorbed() {
-        let client = Client::new("http://127.0.0.1:8081/", "");
-        assert_eq!(client.base(), "http://127.0.0.1:8081");
-        assert_eq!(client.url_for("status/"), "http://127.0.0.1:8081/api/status/");
+        let client = Client::new("http://127.0.0.1:8082/", "");
+        assert_eq!(client.base(), "http://127.0.0.1:8082");
+        assert_eq!(client.url_for("status/"), "http://127.0.0.1:8082/api/status/");
     }
 
     /// Construction sends nothing, so a client for an address with no NetBox

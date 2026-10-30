@@ -23,7 +23,7 @@ services:
     # these with docker inspect, so its purpose and endpoint panes keep no list.
     labels:
       audio.apk.purpose: "The NetBox DCIM agent"
-      audio.apk.purpose.what: "netbox-agent on the compose bridge, reading the NetBox inventory at APK_NETBOX_URL (default the bench NetBox on 8081) with NETBOX_API_TOKEN from the environment, and putting it on the bus."
+      audio.apk.purpose.what: "netbox-agent on the compose bridge, reading the NetBox inventory at APK_NETBOX_URL (default the bench NetBox on 8082) with NETBOX_API_TOKEN from the environment, and putting it on the bus."
       audio.apk.purpose.why: "It joins the inventory to the live bus: what NetBox says is installed can be compared with what discovery actually hears. Without it the inventory is only visible in NetBox's own UI."
     command: ["netbox-agent", "--netbox", "${APK_NETBOX_URL:-http://Netbox-App:8080}"]
     # No --broker: the runner dials MQTT_HOST/MQTT_PORT from plugin-base.yml.

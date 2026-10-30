@@ -31,7 +31,7 @@
 //! ## What is upstream of this crate
 //!
 //! The stack is `APK:PODS/DATABASE.server.NETBOX/Docker/docker-compose.yml` — five upstream
-//! containers on `127.0.0.1:8081`, started by the container manager with the
+//! containers on `127.0.0.1:8082`, started by the container manager with the
 //! rest of the bench. `Server:Netbox/netbox_probe.py` asks the same first
 //! question this crate's `alive()` asks, and is the right tool when the
 //! question is only "is it up".
