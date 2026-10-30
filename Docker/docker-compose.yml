@@ -31,8 +31,15 @@ services:
     environment:
       # Read from the environment by api.rs, never defaulted in code or baked in.
       NETBOX_API_TOKEN: ${NETBOX_API_TOKEN:-}
-    # ON apk-plugin-runner since PLAN-3316.01 step 7, so the base healthcheck
-    # (the runner's telemetry file) applies — no override.
+    # HEALTHY MEANS NETBOX ANSWERS (LOOSE-plugin-netbox-pluginnetbox-reads-up).
+    # The base check (the runner's telemetry file) read "Up (healthy)" through
+    # 41 h of DNS failures while Netbox-App was down. `netbox-cli health` reads
+    # the record netbox-agent writes after every poll: unhealthy when NetBox did
+    # not answer /login/, or when no poll landed in 3 intervals (a hung agent).
+    # A missing token is not an outage — the bus `state` says that. Interval,
+    # retries and start period are the base's.
+    healthcheck:
+      test: ["CMD", "netbox-cli", "health"]
 
   # The one-shot bus -> NetBox writer. Its own profile, because it WRITES and
   # needs NETBOX_API_TOKEN_WRITE; `restart: "no"` because it drains and exits.

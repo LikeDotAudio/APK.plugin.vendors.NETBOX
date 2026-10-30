@@ -60,7 +60,13 @@ identity wildcards, drains the retained burst until `--settle` s pass with no ne
 
 | Container | Command | Profile | Network |
 |---|---|---|---|
-| `Plugin-NETBOX` | `netbox-agent --netbox ${APK_NETBOX_URL:-http://Netbox-App:8080}` | `vendors` | `apk-audio_default` (bridge), via `plugin-bridge` |
+| `Plugin-NETBOX` | `netbox-agent --netbox ${APK_NETBOX_URL:-http://Netbox-App:8080}` | `vendors` | `apk-audio_default` (bridge), via `plugin-bridge`; healthcheck `netbox-cli health` — healthy only while NetBox answers |
 | `Plugin-NETBOX-Sync` | `netbox-sync --broker … --netbox …` | `netbox-sync` | same; healthcheck disabled |
 
 NetBox itself is `Netbox-App` from `PODS/POD.database/DATABASE.server.NETBOX`.
+
+**Health is NetBox answering** ([`health.rs`](../../SRC/apkaudio-netbox/src/health.rs)). After every poll
+`netbox-agent` writes `answered|unanswered <unix_s> <stale_after_s> [why]` to `/tmp/apk-netbox.answer`
+(`APK_NETBOX_ANSWER_FILE`); `netbox-cli health` exits 1 when the last poll found NetBox not answering
+`/login/`, or when no poll landed within 3 intervals. A missing or refused token stays healthy — `state`
+on the bus says it. A steady log line is printed once, not every poll.

@@ -31,7 +31,7 @@
 //! than a switch's read community, and a shell history holding one is a
 //! credential leak that outlives the command.
 
-use apkaudio_netbox::{api, dcim};
+use apkaudio_netbox::{api, dcim, health};
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
@@ -52,6 +52,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// The Plugin-NETBOX container healthcheck: exit 0 when `netbox-agent`'s
+    /// last poll found NetBox answering, 1 otherwise. Reads the agent's record
+    /// (`health::answer_file`), asks nothing over the network itself.
+    Health,
     /// Is a NetBox answering here. Needs NO token — `/login/` is the one page
     /// an unauthenticated client may see, and this asks only that.
     Alive,
@@ -78,6 +82,23 @@ enum Command {
 
 fn main() {
     let cli = Cli::parse();
+    if matches!(cli.command, Command::Health) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or_default();
+        let path = health::answer_file();
+        match health::judge(std::fs::read_to_string(&path).ok().as_deref(), now) {
+            Ok(what) => {
+                println!("{what}");
+                std::process::exit(0)
+            }
+            Err(why) => {
+                eprintln!("{why} ({path})");
+                std::process::exit(1)
+            }
+        }
+    }
     let client = api::Client::new(&cli.netbox, &api::token_from_environment());
 
     // `alive` is separated because it is the ONE question that needs no
@@ -97,7 +118,7 @@ fn main() {
     }
 
     let answer = match &cli.command {
-        Command::Alive => unreachable!("handled above"),
+        Command::Alive | Command::Health => unreachable!("handled above"),
         Command::Status => dcim::status(&client),
         Command::Inventory => dcim::inventory(&client),
         Command::Devices => dcim::devices(&client, cli.limit),

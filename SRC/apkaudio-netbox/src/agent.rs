@@ -47,7 +47,7 @@
 
 use apkaudio_contracts::agent_state::{agent_topic, AgentReport, AGENT_LEAF_STATE};
 use apkaudio_contracts::topics::MQTT_DEFAULT_PORT;
-use apkaudio_netbox::{api, dcim, publish};
+use apkaudio_netbox::{api, dcim, health, publish};
 use clap::Parser;
 use rumqttc::{Client, LastWill, MqttOptions, QoS};
 use serde_json::Value;
@@ -175,9 +175,16 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
         if client.has_token() { "" } else { " (no token — state only)" }
     );
 
+    // THE HEALTHCHECK READS THIS (`netbox-cli health`, LOOSE-plugin-netbox-
+    // pluginnetbox-reads-up): one record per poll of whether NetBox answered,
+    // stale after three missed polls. A steady state is logged once (`said`).
+    let stale_after = cli.interval.max(1) * 3;
+    let mut said = health::Said::default();
     loop {
         let _ = bus.subscribe(publish::state_wildcard(), QoS::AtMostOnce);
-        poll_once(&bus, &client, cli.limit);
+        let answered = poll_once(&bus, &client, cli.limit, &mut said);
+        said.end_poll();
+        health::record(now_ms() as u64 / 1000, stale_after, answered.as_ref().map(|_| ()).map_err(String::as_str));
         if cli.once {
             break;
         }
@@ -199,25 +206,27 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
 /// IPAM is a real configuration, not a dead NetBox, and dropping the good
 /// leaves because of a bad one is how a display goes blank for a reason nobody
 /// can see. The failures land in `state`.
-fn poll_once(bus: &Client, client: &api::Client, limit: usize) {
+///
+/// `Err(why)` when NetBox did not answer at all — what the healthcheck fails on.
+fn poll_once(bus: &Client, client: &api::Client, limit: usize, said: &mut health::Said) -> Result<(), String> {
     let at = now_ms();
     let host = client.base();
 
     // 1. Is anything there at all. No credential, so this is the one answer
     //    that is always available.
     if let Err(err) = client.alive() {
-        eprintln!("❌ [NETBOX] {host}: {}", err.why());
+        said.say(format!("❌ [NETBOX] {host}: {}", err.why()));
         send(bus, host, "state", publish::unreachable(host, at, err.why(), err.is_credential()));
         report(bus, host, 0, 0, false);
-        return;
+        return Err(err.why().to_string());
     }
 
     // 2. A run with no token stops here, honestly, rather than going dark.
     if !client.has_token() {
-        eprintln!("↩️  [NETBOX] {host}: up, but no token — nothing can be said about the inventory");
+        said.say(format!("↩️  [NETBOX] {host}: up, but no token — nothing can be said about the inventory"));
         send(bus, host, "state", publish::reachable(host, at, &[], false));
         report(bus, host, 0, 0, true);
-        return;
+        return Ok(());
     }
 
     // 3. What it is holding.
@@ -233,7 +242,7 @@ fn poll_once(bus: &Client, client: &api::Client, limit: usize) {
                 published.push(leaf);
             }
             Err(err) => {
-                eprintln!("⚠️  [NETBOX] {host} {leaf}: {}", err.why());
+                said.say(format!("⚠️  [NETBOX] {host} {leaf}: {}", err.why()));
                 first_failure.get_or_insert(format!("{leaf}: {}", err.why()));
             }
         }
@@ -247,7 +256,7 @@ fn poll_once(bus: &Client, client: &api::Client, limit: usize) {
             published.push("devices");
         }
         Err(err) => {
-            eprintln!("⚠️  [NETBOX] {host} devices: {}", err.why());
+            said.say(format!("⚠️  [NETBOX] {host} devices: {}", err.why()));
             first_failure.get_or_insert(format!("devices: {}", err.why()));
         }
     }
@@ -264,6 +273,7 @@ fn poll_once(bus: &Client, client: &api::Client, limit: usize) {
         send(bus, host, "state", publish::reachable(host, at, &published, true));
     }
     report(bus, host, published.len(), wanted, true);
+    Ok(())
 }
 
 /// The agent's own account of itself, on the same leaves every other hunter
