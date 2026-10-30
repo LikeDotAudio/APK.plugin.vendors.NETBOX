@@ -1,0 +1,58 @@
+# PLUGIN.NETBOX architecture
+
+One library crate, `apkaudio-netbox` (`SRC/apkaudio-netbox`, a member of the `DISCOVERY.Engine/SRC`
+workspace), three binaries: a read-only poller on the bus, a write-back drain, and a CLI.
+
+← [Manual and Artifacts](INDEX.md) · [Repo README](../../README.md)
+
+## Use
+
+```sh
+cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-netbox      # 53 tests
+COMPOSE_PROFILES=vendors docker compose -f PODS/POD.THICK/PLUGINS/PLUGIN.NETBOX/Docker/docker-compose.yml up -d
+COMPOSE_PROFILES=netbox-sync docker compose -f PODS/POD.THICK/PLUGINS/PLUGIN.NETBOX/Docker/docker-compose.yml \
+  run --rm netbox-sync --dry-run          # then without --dry-run, with NETBOX_API_TOKEN_WRITE
+netbox-cli --netbox http://Netbox-App:8080 inventory
+```
+
+## Modules (`src/`)
+
+| File | Role |
+|---|---|
+| `api.rs` | the one HTTP client (`ureq`), token lookup, trailing-slash paths |
+| `dcim.rs` | what each NetBox collection means; counts; device pages |
+| `publish.rs` | topic grammar and the `envelope` — strings only, no broker |
+| `discovered.rs` | joins `Discovery/+/+` presence with `System/Protocols/+/Device/#` identity into `Discovered` records |
+| `sync.rs` | `Writer`: maps a discovered device to NetBox site/manufacturer/type/role/device; the only code that POSTs |
+| `self_test.rs` | module `netbox` self test, answered by the runner |
+| `agent.rs` | bin `netbox-agent` |
+| `sync_main.rs` | bin `netbox-sync` |
+| `main.rs` | bin `netbox-cli` |
+
+## netbox-agent
+
+`main` → `apk_plugin_runner::serve` (token `netbox`, compiled-in `config.ini`) → `run` on its own
+thread with the runner's broker (`MQTT_HOST`/`MQTT_PORT`). `run` sets an `Agent/state` last will of
+`unavailable`, then every `--interval` (60 s) `poll_once` publishes, retained, under
+`APK.audio/System/Protocols/netbox/Device/{host}/`:
+
+* `state` — always (no token needed): `reachable`, `credentialled`;
+* `status`, `inventory`, `devices` — with a read token.
+
+`--once` skips the runner, polls once against `--broker`/`--broker-port`, and exits.
+
+## netbox-sync
+
+Checks for `NETBOX_API_TOKEN_WRITE` first (unless `--dry-run`), subscribes to the presence and
+identity wildcards, drains the retained burst until `--settle` s pass with no new retained message
+(or `--deadline`), harvests `Discovered` records (optionally one `--protocol`), runs each through
+`sync::Writer`, prints the summary, and exits. Never deletes. Compose runs it with `restart: "no"`.
+
+## Containers
+
+| Container | Command | Profile | Network |
+|---|---|---|---|
+| `Plugin-NETBOX` | `netbox-agent --netbox ${APK_NETBOX_URL:-http://Netbox-App:8080}` | `vendors` | `apk-audio_default` (bridge), via `plugin-bridge` |
+| `Plugin-NETBOX-Sync` | `netbox-sync --broker … --netbox …` | `netbox-sync` | same; healthcheck disabled |
+
+NetBox itself is `Netbox-App` from `PODS/POD.database/DATABASE.server.NETBOX`.

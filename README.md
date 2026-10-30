@@ -2,6 +2,8 @@
 
 NetBox — the DCIM agent, plus the opt-in bus-to-NetBox sync.
 
+**Wiki:** [Documentation/README.md](Documentation/README.md) — principles, architecture, delivery.
+
 | | |
 |---|---|
 | **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: both services `extends:` the `plugin-bridge` service in `PODS/POD.THICK/DISCOVERY.Engine/Docker/plugin-base.yml` and run binaries from the shared `apk-plugins:local` image (target `plugins` of `DISCOVERY.Engine/Docker/Dockerfile`) |

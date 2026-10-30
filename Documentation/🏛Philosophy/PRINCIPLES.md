@@ -1,0 +1,28 @@
+# Principles PLUGIN.NETBOX keeps
+
+Each rule is pointed at the code that keeps it; where the code bends one, it says so. Ecosystem
+rules live in the root: [Doctrine](../../../../../../Documentation/%F0%9F%8F%9BPhilosophy/Doctrine/readme.Doctrine.md),
+[Refusal over fabrication](../../../../../../Documentation/%F0%9F%8F%9BPhilosophy/Doctrine/readme.Refusal%20over%20fabrication.md),
+[Data handoff](../../../../../../Documentation/%F0%9F%8F%9BPhilosophy/DATA%20HANDOFF%20PHILOSOPHY.md).
+
+← [Philosophy](INDEX.md) · [Repo README](../../README.md)
+
+| Principle | Kept by |
+|---|---|
+| **The credential is the guarantee.** Reading and writing are separate binaries with separate keys; the read key gets 403 on any POST, so the poller cannot write however its code changes. | `TOKEN_ENV` / `WRITE_TOKEN_ENV`, [`api.rs:103`, `:112`](../../SRC/apkaudio-netbox/src/api.rs); [`agent.rs`](../../SRC/apkaudio-netbox/src/agent.rs) header; `netbox-sync` refuses to start without the write key unless `--dry-run`, [`sync_main.rs`](../../SRC/apkaudio-netbox/src/sync_main.rs) `main`. |
+| **One client, one `Authorization` header.** All three binaries reach NetBox through `api::Client`. | [`api.rs:168`](../../SRC/apkaudio-netbox/src/api.rs). |
+| **Report the honest partial.** No token still publishes `state` (`reachable`, `credentialled: false`); a zero count is a complete read of an empty inventory; a NetBox that is down is published, not exited on. | `poll_once`, [`agent.rs:181`](../../SRC/apkaudio-netbox/src/agent.rs); [`dcim.rs`](../../SRC/apkaudio-netbox/src/dcim.rs) header. |
+| **One topic grammar, tested without a bus.** `publish.rs` builds strings only; `parses_as_the_protocols_family` proves the leaves land in `System/Protocols/netbox/Device/{host}/…`. | `device_topic`, [`publish.rs:74`](../../SRC/apkaudio-netbox/src/publish.rs); `envelope`, `:111`. |
+| **Poll at the speed things change.** 60 s against a Django app a person may be typing into. | `--interval` default, [`agent.rs`](../../SRC/apkaudio-netbox/src/agent.rs) `Cli`. |
+| **Read the bus, not the hunters.** `netbox-sync` joins presence and identity from the retained bus, so a new hunter needs no change here. | `PRESENCE_WILDCARD` / `IDENTITY_WILDCARD`, [`discovered.rs:47-48`](../../SRC/apkaudio-netbox/src/discovered.rs). |
+| **A quiet network is not an empty rack.** The sync never deletes or retires a device. | [`sync.rs`](../../SRC/apkaudio-netbox/src/sync.rs) header. |
+| **Refuse rather than truncate.** A device id longer than NetBox's name column is refused. | `NAME_MAX`, [`sync.rs:88`, `:243`](../../SRC/apkaudio-netbox/src/sync.rs). |
+
+## Where the code bends a rule
+
+* **Unreachable is dead / trust decays.** The inventory leaves are *retained* (QoS 1,
+  [`agent.rs:267-279`](../../SRC/apkaudio-netbox/src/agent.rs)) on purpose — the inventory of record does not change while the
+  agent is down — so a reader must use each envelope's timestamp and the agent's
+  `Agent/state` will, not the leaf's presence, to judge freshness.
+* The NetBox address is written in more than one place (compose default, `api::DEFAULT_BASE`,
+  `config.ini`); [`api.rs`](../../SRC/apkaudio-netbox/src/api.rs) lists them. The 2026-09-07 audit in `SRC/` measured five.
