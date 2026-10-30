@@ -43,10 +43,12 @@ thread with the runner's broker (`MQTT_HOST`/`MQTT_PORT`). `run` sets an `Agent/
 
 ## netbox-sync
 
-Checks for `NETBOX_API_TOKEN_WRITE` first (unless `--dry-run`), subscribes to the presence and
+Checks for `NETBOX_API_TOKEN_WRITE` first (unless `--dry-run`): without it, exit 1 — or, with
+`--skip-without-token` (the compose one-shot passes it, because DockTor starts the role on every
+bench), a note and exit 0 with nothing written. Then it subscribes to the presence and
 identity wildcards, drains the retained burst until `--settle` s pass with no new retained message
 (or `--deadline`), harvests `Discovered` records (optionally one `--protocol`), runs each through
-`sync::Writer`, prints the summary, and exits. Never deletes. Compose runs it with `restart: "no"`.
+`sync::Writer`, prints the summary, and exits. Never deletes. Compose runs it with `restart: "no"`, so `Exited (0)` is its healthy state.
 
 ## Containers
 

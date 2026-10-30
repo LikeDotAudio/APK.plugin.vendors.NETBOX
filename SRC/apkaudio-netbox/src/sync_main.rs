@@ -106,6 +106,18 @@ struct Cli {
     /// the Chromecasts alone.
     #[arg(long)]
     protocol: Option<String>,
+
+    /// With no write token, say so and exit 0 instead of failing.
+    ///
+    /// FOR THE COMPOSE ONE-SHOT ONLY. DockTor starts every declared role on a
+    /// bench by default (`K8/_common.sh`, "SOME ROLES NEED A VALUE"), so this
+    /// container runs on benches that never exported a write token. There the
+    /// absent token is a thing not configured, not a run that failed — the
+    /// same answer the puck gives when no SpaceNavigator is plugged in: started,
+    /// looked, nothing to do, `Exited (0)`. A person typing `netbox-sync`
+    /// without the flag still gets the loud exit 1.
+    #[arg(long)]
+    skip_without_token: bool,
 }
 
 fn main() {
@@ -117,6 +129,19 @@ fn main() {
     // draining the whole bus and then failing on the first write — a minute of
     // work to learn something knowable at once.
     if !cli.dry_run && write_token.trim().is_empty() {
+        if cli.skip_without_token {
+            eprintln!(
+                "⏭️  [NETBOX-SYNC] no {} on this node: nothing written. \
+                 Export it and run this container again to sync.",
+                api::WRITE_TOKEN_ENV
+            );
+            let skipped = serde_json::json!({
+                "netbox": cli.netbox,
+                "skipped": format!("no {}", api::WRITE_TOKEN_ENV),
+            });
+            println!("{}", serde_json::to_string_pretty(&skipped).unwrap_or_default());
+            return;
+        }
         fail(&format!(
             "no write token. Export {} — the read key cannot create devices \
              (NetBox answers 403), or pass --dry-run to rehearse.",

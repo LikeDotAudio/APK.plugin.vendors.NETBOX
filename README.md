@@ -26,7 +26,7 @@ however its code changes.
 | Bin | File | Key | Does |
 |---|---|---|---|
 | `netbox-agent [--netbox URL] [--interval 60] [--limit 50] [--once] [--broker H --broker-port N]` | `src/agent.rs` | `NETBOX_API_TOKEN`, else `NETBOX_API_TOKEN_READ` | polls NetBox every 60 s and publishes it, retained. On `apk_plugin_runner::serve` (broker from `MQTT_HOST`/`MQTT_PORT`); `--once` polls once without the runner, using `--broker`/`--broker-port` |
-| `netbox-sync [--netbox URL] [--broker H] [--broker-port N] [--site "APK Bench"] [--settle 3] [--deadline 60] [--dry-run] [--protocol P]` | `src/sync_main.rs` | `NETBOX_API_TOKEN_WRITE` | subscribes to every presence document (`APK.audio/Discovery/+/+`) and the identity leaves beside them, drains the retained backlog (stops `--settle` s after the last retained message, or at `--deadline`), writes each device into NetBox, prints a summary and exits. Never deletes or retires a device. Not on the runner |
+| `netbox-sync [--netbox URL] [--broker H] [--broker-port N] [--site "APK Bench"] [--settle 3] [--deadline 60] [--dry-run] [--protocol P] [--skip-without-token]` | `src/sync_main.rs` | `NETBOX_API_TOKEN_WRITE` | subscribes to every presence document (`APK.audio/Discovery/+/+`) and the identity leaves beside them, drains the retained backlog (stops `--settle` s after the last retained message, or at `--deadline`), writes each device into NetBox, prints a summary and exits. Never deletes or retires a device. Not on the runner |
 | `netbox-cli [--netbox URL] [--limit 50] alive\|status\|inventory\|devices\|sites\|racks\|ips\|get <path>` | `src/main.rs` | read key (`alive` needs none) | one question, JSON to stdout |
 
 ## What `netbox-agent` publishes

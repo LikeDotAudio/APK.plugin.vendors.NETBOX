@@ -45,9 +45,12 @@ services:
     # these with docker inspect, so its purpose and endpoint panes keep no list.
     labels:
       audio.apk.purpose: "Bus -> NetBox writer. Runs once and exits"
-      audio.apk.purpose.what: "netbox-sync, a one-shot (restart: no) beside Plugin-NETBOX: it drains what discovery has put on the bus and creates the devices in NetBox. It needs NETBOX_API_TOKEN_WRITE -- the read token gets 403 -- and exits at once without it."
+      audio.apk.purpose.what: "netbox-sync, a one-shot (restart: no) beside Plugin-NETBOX: it drains what discovery has put on the bus and creates the devices in NetBox. It needs NETBOX_API_TOKEN_WRITE -- the read token gets 403 -- and without it says so and exits 0, having written nothing."
       audio.apk.purpose.why: "It is how discovered hardware becomes inventory without typing it in. Its own role because it WRITES to NetBox, so a node runs it only on purpose."
-    command: ["netbox-sync", "--broker", "${APK_PLUGIN_BRIDGE_MQTT_HOST:-broker}", "--broker-port", "${APK_BAREMETAL_MQTT_PORT:-1883}", "--netbox", "${APK_NETBOX_URL:-http://Netbox-App:8080}"]
+    # --skip-without-token: DockTor starts this role on every bench, and a bench
+    # with no NETBOX_API_TOKEN_WRITE has nothing to write -- that is Exited (0),
+    # said in the log, not a failed run (CONTAINER-Plugin-NETBOX-Sync).
+    command: ["netbox-sync", "--skip-without-token", "--broker", "${APK_PLUGIN_BRIDGE_MQTT_HOST:-broker}", "--broker-port", "${APK_BAREMETAL_MQTT_PORT:-1883}", "--netbox", "${APK_NETBOX_URL:-http://Netbox-App:8080}"]
     profiles: [netbox-sync]
     restart: "no"
     environment:
