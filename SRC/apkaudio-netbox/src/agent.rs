@@ -139,12 +139,30 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
     }
 
     let (bus, mut connection) = Client::new(options, 32);
+    // THE ORPHAN SWEEP (LOOSE-plugin-netbox-a-retained-…-8081state). Every
+    // leaf is retained and the host is in the topic, so a NetBox this agent
+    // used to poll stays on the broker for ever unless somebody clears it.
+    // Each tick re-subscribes to `Device/+/state`, which replays the retained
+    // rows; a foreign one older than `publish::STALE_AFTER_MS` has all its
+    // leaves cleared (empty retained). `try_publish`, because this closure runs
+    // on the thread that drains the request channel.
+    let sweeper = bus.clone();
+    let own = cli.netbox.clone();
     std::thread::spawn(move || {
         apkaudio_contracts::broker_backoff::drain(
             publish::PROTO,
             connection.iter(),
             |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_)),
-            |_| {},
+            |event| {
+                let rumqttc::Event::Incoming(rumqttc::Packet::Publish(p)) = event else { return };
+                if !p.retain {
+                    return;
+                }
+                for topic in publish::orphan_leaves(&p.topic, &p.payload, &own, now_ms()) {
+                    eprintln!("🧹 [NETBOX] clearing orphaned retained {topic}");
+                    let _ = sweeper.try_publish(topic, QoS::AtLeastOnce, true, Vec::<u8>::new());
+                }
+            },
         );
     });
 
@@ -158,6 +176,7 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
     );
 
     loop {
+        let _ = bus.subscribe(publish::state_wildcard(), QoS::AtMostOnce);
         poll_once(&bus, &client, cli.limit);
         if cli.once {
             break;

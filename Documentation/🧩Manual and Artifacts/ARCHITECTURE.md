@@ -39,6 +39,12 @@ thread with the runner's broker (`MQTT_HOST`/`MQTT_PORT`). `run` sets an `Agent/
 * `state` — always (no token needed): `reachable`, `credentialled`;
 * `status`, `inventory`, `devices` — with a read token.
 
+Each tick also re-subscribes to `Device/+/state`, which replays the retained rows. Another
+host's row whose `atMs` is older than `publish::STALE_AFTER_MS` (300 s — the bench's trust
+window) is an orphan nobody polls any more — a NetBox the agent used to point at — and all four
+of its leaves are cleared (`publish::orphan_leaves`). A second agent polling a second NetBox
+restates its row every minute, so it is never swept.
+
 `--once` skips the runner, polls once against `--broker`/`--broker-port`, and exits.
 
 ## netbox-sync

@@ -105,6 +105,50 @@ pub fn device_wildcard() -> String {
     format!("{ROOT}/System/Protocols/{PROTO}/{DEVICE_HEAD}/+/+")
 }
 
+/// How old a retained `state` may be before it is no longer believed: 300 s,
+/// the bench's one trust window (`VERIFIED_TTL_SECS` in DISCOVERY.Engine and
+/// LIB.BENCH — "nothing not re-verified within five minutes is trusted"). A
+/// live agent restates its `state` every poll (60 s), so only a row nobody is
+/// polling any more can be this old.
+pub const STALE_AFTER_MS: i64 = 300_000;
+
+/// The `state` of every NetBox — what the agent sweeps for orphans.
+pub fn state_wildcard() -> String {
+    format!("{ROOT}/System/Protocols/{PROTO}/{DEVICE_HEAD}/+/state")
+}
+
+/// The retained topics to CLEAR for one retained `state`, or nothing.
+///
+/// WHY THIS EXISTS (LOOSE-plugin-netbox-a-retained-…-8081state). Every leaf is
+/// retained, and the host is part of the topic, so when the agent is pointed
+/// at a different NetBox (8081 -> Netbox-App:8080) the old branch stayed on the
+/// broker for ever: `reachable: false`, dated days ago, and nothing that would
+/// ever correct it. A reader listing `Device/+` saw a dead NetBox that was not
+/// there. Unreachable is dead, and a row nobody re-verifies is not evidence.
+///
+/// ONLY ANOTHER HOST'S ROW, AND ONLY WHEN STALE. `own` is this agent's own
+/// address — its rows are restated every tick and are never swept. A second
+/// agent polling a second NetBox restates its row every minute, so its `state`
+/// is never older than [`STALE_AFTER_MS`] and is left alone. A `state` with no
+/// readable `atMs` is not verified by anybody and counts as stale.
+pub fn orphan_leaves(topic: &str, payload: &[u8], own: &str, now_ms: i64) -> Vec<String> {
+    let prefix = format!("{ROOT}/System/Protocols/{PROTO}/{DEVICE_HEAD}/");
+    let Some(segment) = topic.strip_prefix(&prefix).and_then(|rest| rest.strip_suffix("/state")) else {
+        return Vec::new();
+    };
+    if segment.contains('/') || payload.is_empty() {
+        return Vec::new();
+    }
+    if segment == sanitize_segment(authority(own)) {
+        return Vec::new();
+    }
+    let at = serde_json::from_slice::<Value>(payload).ok().and_then(|v| v["atMs"].as_i64());
+    if matches!(at, Some(at) if now_ms - at < STALE_AFTER_MS) {
+        return Vec::new();
+    }
+    LEAVES.iter().map(|leaf| format!("{prefix}{segment}/{leaf}")).collect()
+}
+
 /// The one envelope. `data` is what `dcim.rs` built, UNMODIFIED, so a consumer
 /// of this topic reads exactly what a consumer of `netbox-cli`'s stdout reads.
 /// Rewriting it here would be a second dialect of the same inventory.
@@ -299,5 +343,38 @@ mod tests {
         let topic = device_topic("127.0.0.1:8081", "devices").unwrap();
         assert!(!topic.contains("netgear"));
         assert!(!topic.contains("trendnet"));
+    }
+
+    /// The measured orphan: 8081, dead since 2026-10-25, while the agent polls
+    /// Netbox-App:8080. All four of its leaves go; the live row does not.
+    #[test]
+    fn a_stale_foreign_row_is_swept_and_a_live_one_is_not() {
+        let now = 1_793_384_963_987;
+        let old = br#"{"atMs":1792942758096,"reachable":false}"#;
+        let topic = "APK.audio/System/Protocols/netbox/Device/host_docker_internal_8081/state";
+        let swept = orphan_leaves(topic, old, "http://Netbox-App:8080", now);
+        assert_eq!(swept.len(), LEAVES.len());
+        assert!(swept.iter().all(|t| t.contains("/host_docker_internal_8081/")));
+        assert!(swept.contains(&topic.to_string()));
+
+        // Another agent's row, restated a minute ago: not ours to clear.
+        let fresh = format!(r#"{{"atMs":{}}}"#, now - 60_000);
+        assert!(orphan_leaves(topic, fresh.as_bytes(), "http://Netbox-App:8080", now).is_empty());
+
+        // Our own row, however old the retained copy, is restated, not swept.
+        let own = "APK.audio/System/Protocols/netbox/Device/Netbox-App_8080/state";
+        assert!(orphan_leaves(own, old, "http://Netbox-App:8080", now).is_empty());
+    }
+
+    /// A state nobody dated is verified by nobody; a non-state leaf or an
+    /// empty (already-cleared) payload is never the trigger.
+    #[test]
+    fn undated_is_stale_and_only_state_triggers() {
+        let topic = "APK.audio/System/Protocols/netbox/Device/x_1/state";
+        assert_eq!(orphan_leaves(topic, b"{}", "h:2", 10).len(), LEAVES.len());
+        assert!(orphan_leaves(topic, b"", "h:2", 10).is_empty());
+        let leaf = "APK.audio/System/Protocols/netbox/Device/x_1/devices";
+        assert!(orphan_leaves(leaf, b"{}", "h:2", 10).is_empty());
+        assert_eq!(state_wildcard(), "APK.audio/System/Protocols/netbox/Device/+/state");
     }
 }

@@ -21,8 +21,10 @@ rules live in the root: [Doctrine](../../../../../../Documentation/%F0%9F%8F%9BP
 ## Where the code bends a rule
 
 * **Unreachable is dead / trust decays.** The inventory leaves are *retained* (QoS 1,
-  [`agent.rs:267-279`](../../SRC/apkaudio-netbox/src/agent.rs)) on purpose — the inventory of record does not change while the
+  [`agent.rs:294-304`](../../SRC/apkaudio-netbox/src/agent.rs)) on purpose — the inventory of record does not change while the
   agent is down — so a reader must use each envelope's timestamp and the agent's
-  `Agent/state` will, not the leaf's presence, to judge freshness.
+  `Agent/state` will, not the leaf's presence, to judge freshness. What is *not* kept is a row
+  for a NetBox nobody polls: a foreign `Device/{host}/state` older than 300 s is swept by the
+  agent ([`publish.rs` `orphan_leaves`](../../SRC/apkaudio-netbox/src/publish.rs)).
 * The NetBox address is written in more than one place (compose default, `api::DEFAULT_BASE`,
   `config.ini`); [`api.rs`](../../SRC/apkaudio-netbox/src/api.rs) lists them. The 2026-09-07 audit in `SRC/` measured five.

@@ -95,6 +95,8 @@ What this code actually does, and where it does it.
   `src/agent.rs`, `src/publish.rs`, `src/dcim.rs`.
 * **The inventory of record is retained.** It does not change while the agent
   is down, so the last thing NetBox said stays on the bus — `src/publish.rs`.
+  A row for a NetBox no agent polls any more (its `state` older than 300 s) is
+  cleared by the running agent, so a moved address leaves no dead row behind.
 * **Poll at the speed things change.** Sixty seconds against a Django app a
   person may be using — `src/agent.rs`.
 * **Read the bus, not the hunters.** `netbox-sync` joins presence and identity
