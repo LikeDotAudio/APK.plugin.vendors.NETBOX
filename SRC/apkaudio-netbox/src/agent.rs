@@ -97,6 +97,8 @@ fn now_ms() -> i64 {
 /// every plugin); `--broker`/`--broker-port` are read only by `--once`.
 /// This agent's own `Agent/state` will below is unchanged.
 fn main() {
+    // This crate's own name and version into `incoming/api` (PLAN-3407.01).
+    apk_plugin_runner::stamp!();
     let cli = Cli::parse();
     if cli.once {
         let (broker, port) = (cli.broker.clone(), cli.broker_port);
