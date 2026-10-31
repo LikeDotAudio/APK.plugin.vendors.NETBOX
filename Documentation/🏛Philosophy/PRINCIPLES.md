@@ -26,5 +26,6 @@ rules live in the root: [Doctrine](../../../../../../Documentation/%F0%9F%8F%9BP
   `Agent/state` will, not the leaf's presence, to judge freshness. What is *not* kept is a row
   for a NetBox nobody polls: a foreign `Device/{host}/state` older than 300 s is swept by the
   agent ([`publish.rs` `orphan_leaves`](../../SRC/apkaudio-netbox/src/publish.rs)).
-* The NetBox address is written in more than one place (compose default, `api::DEFAULT_BASE`,
-  `config.ini`); [`api.rs`](../../SRC/apkaudio-netbox/src/api.rs) lists them. The 2026-09-07 audit in `SRC/` measured five.
+* The NetBox address is written in more than one place (compose default, `api::DEFAULT_BASE`;
+  no longer `config.ini`, whose unread `stack`/`address`/`token_env` keys were removed — the
+  README's Configuration names them); [`api.rs`](../../SRC/apkaudio-netbox/src/api.rs) lists them. The 2026-09-07 audit in `SRC/` measured five.

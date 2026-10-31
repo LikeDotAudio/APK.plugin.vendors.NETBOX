@@ -67,18 +67,20 @@ struct Cli {
     #[arg(long, default_value = api::DEFAULT_BASE)]
     netbox: String,
 
-    /// Broker host. Loopback, because that is where the bench's broker is.
-    #[arg(long, default_value = "127.0.0.1")]
-    broker: String,
+    /// Broker host. Defaults to `MQTT_HOST`, read the way every plugin reads
+    /// it (`apk_plugin_runner::broker_address()`), so this one-shot and the
+    /// agents it reads dial the same broker with no host written here.
+    #[arg(long)]
+    broker: Option<String>,
 
-    /// Broker port.
+    /// Broker port. Defaults to `MQTT_PORT` the same way.
     ///
     /// 1883 IS THE ONE CARRYING DISCOVERY on this bench — `Storage-Broker`,
     /// published on all interfaces. The two Mosquittos on 1884 and 1885 are the
     /// portal's and the manager's and carry no `Discovery/` tree, so a sync
     /// pointed at either finds nothing and correctly reports zero.
-    #[arg(long, default_value_t = 1883)]
-    broker_port: u16,
+    #[arg(long)]
+    broker_port: Option<u16>,
 
     /// The NetBox site everything discovered here is filed under.
     ///
@@ -121,7 +123,10 @@ struct Cli {
 }
 
 fn main() {
-    let cli = Cli::parse();
+    let mut cli = Cli::parse();
+    let (host, port) = apk_plugin_runner::broker_address();
+    cli.broker.get_or_insert(host);
+    cli.broker_port.get_or_insert(port);
 
     let read_token = api::token_from_environment();
     let write_token = std::env::var(api::WRITE_TOKEN_ENV).unwrap_or_default();
@@ -160,8 +165,8 @@ fn main() {
 
     eprintln!(
         "🔎 [NETBOX-SYNC] {}:{} {} + {} -> {} site {:?}{}",
-        cli.broker,
-        cli.broker_port,
+        broker_host(&cli),
+        broker_port(&cli),
         PRESENCE_WILDCARD,
         IDENTITY_WILDCARD,
         cli.netbox,
@@ -182,7 +187,8 @@ fn main() {
     if records.is_empty() {
         eprintln!(
             "⚠️  [NETBOX-SYNC] no identified devices on {}:{}. Is a hunter running?",
-            cli.broker, cli.broker_port
+            broker_host(&cli),
+            broker_port(&cli)
         );
     }
 
@@ -235,8 +241,8 @@ fn main() {
 fn drain(cli: &Cli) -> Harvest {
     let mut options = MqttOptions::new(
         format!("apkaudio-netbox-sync-{}", std::process::id()),
-        &cli.broker,
-        cli.broker_port,
+        broker_host(cli),
+        broker_port(cli),
     );
     options.set_keep_alive(Duration::from_secs(30));
     if let Some((user, secret)) = apkaudio_contracts::broker_auth::credentials() {
@@ -257,11 +263,20 @@ fn drain(cli: &Cli) -> Harvest {
     let mut seen_retained = std::collections::HashSet::<String>::new();
     let settle = Duration::from_secs(cli.settle.max(1));
     let deadline = Duration::from_secs(cli.deadline.max(1));
+    // Broker failures are PACED by the contract's backoff (RP-08): a refusal
+    // waits seconds, not the 250 ms this loop used to spin on, and the line is
+    // repeated only when the backoff says so or the reason changes.
+    let mut backoff = apkaudio_contracts::broker_backoff::Backoff::new();
+    let mut last_reason: Option<String> = None;
 
     loop {
         // A timed receive rather than `iter()`: a bus that goes completely
         // silent after the burst must still end the drain on `settle`.
-        match connection.recv_timeout(settle) {
+        let received = connection.recv_timeout(settle);
+        if matches!(received, Ok(Ok(_))) {
+            backoff.on_success();
+        }
+        match received {
             Ok(Ok(Event::Incoming(Packet::Publish(publish)))) => {
                 if publish.retain {
                     retained += 1;
@@ -281,10 +296,17 @@ fn drain(cli: &Cli) -> Harvest {
             }
             Ok(Ok(_)) => {}
             Ok(Err(err)) => {
-                // A broker that is not there is worth saying once, rather than
-                // spinning silently until the deadline.
-                eprintln!("⚠️  [NETBOX-SYNC] broker: {err}");
-                std::thread::sleep(Duration::from_millis(250));
+                let refused = matches!(err, rumqttc::ConnectionError::ConnectionRefused(_));
+                let retry = backoff.on_failure(refused);
+                let reason = err.to_string();
+                if retry.is_news(&reason, &mut last_reason) {
+                    match &retry.message {
+                        Some(message) => eprintln!("🔒 [NETBOX-SYNC] {message}"),
+                        None => eprintln!("⚠️  [NETBOX-SYNC] broker: {reason}{}", retry.suppressed_note()),
+                    }
+                }
+                // Never sleep past the deadline: this is a one-shot.
+                std::thread::sleep(retry.wait.min(deadline.saturating_sub(started.elapsed())));
             }
             Err(_) => {}
         }
@@ -302,6 +324,16 @@ fn drain(cli: &Cli) -> Harvest {
 
     let _ = client.disconnect();
     joined.harvest(cli.protocol.as_deref())
+}
+
+/// The broker host `main` resolved (argv, else `MQTT_HOST`).
+fn broker_host(cli: &Cli) -> &str {
+    cli.broker.as_deref().unwrap_or_default()
+}
+
+/// The broker port `main` resolved (argv, else `MQTT_PORT`).
+fn broker_port(cli: &Cli) -> u16 {
+    cli.broker_port.unwrap_or_default()
 }
 
 fn fail(why: &str) -> ! {

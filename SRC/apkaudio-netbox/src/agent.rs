@@ -46,7 +46,6 @@
 //! runs bare, from a shell, and stops when it is done.
 
 use apkaudio_contracts::agent_state::{agent_topic, AgentReport, AGENT_LEAF_STATE};
-use apkaudio_contracts::topics::MQTT_DEFAULT_PORT;
 use apkaudio_netbox::{api, dcim, health, publish};
 use clap::Parser;
 use rumqttc::{Client, LastWill, MqttOptions, QoS};
@@ -61,12 +60,15 @@ struct Cli {
     #[arg(long, default_value = api::DEFAULT_BASE)]
     netbox: String,
 
-    /// Broker host. Loopback, because that is where the bench's broker is.
-    #[arg(long, default_value = "127.0.0.1")]
-    broker: String,
+    /// Broker host for `--once`. Defaults to the runner's own answer
+    /// (`apk_plugin_runner::broker_address()`, i.e. `MQTT_HOST`), so a bare
+    /// run dials the same broker the supervised agent does.
+    #[arg(long)]
+    broker: Option<String>,
 
-    #[arg(long, default_value_t = MQTT_DEFAULT_PORT)]
-    broker_port: u16,
+    /// Broker port for `--once`; defaults to `MQTT_PORT` the same way.
+    #[arg(long)]
+    broker_port: Option<u16>,
 
     /// Seconds between polls. See the header for why sixty and not five.
     #[arg(long, default_value_t = 60)]
@@ -101,7 +103,9 @@ fn main() {
     apk_plugin_runner::stamp!();
     let cli = Cli::parse();
     if cli.once {
-        let (broker, port) = (cli.broker.clone(), cli.broker_port);
+        let (host, port) = apk_plugin_runner::broker_address();
+        let broker = cli.broker.clone().unwrap_or(host);
+        let port = cli.broker_port.unwrap_or(port);
         run(cli, &broker, port);
         return;
     }
@@ -181,6 +185,10 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
     let stale_after = cli.interval.max(1) * 3;
     let mut said = health::Said::default();
     loop {
+        // STALL DETECTION (RP-09): one tick per poll pass arms the runner's
+        // per-agent clock, so a poll wedged in NetBox's HTTP stack for longer
+        // than APK_PLUGIN_STALL_SECS exits 75 and compose restarts it.
+        apk_plugin_runner::tick();
         let _ = bus.subscribe(publish::state_wildcard(), QoS::AtMostOnce);
         let answered = poll_once(&bus, &client, cli.limit, &mut said);
         said.end_poll();
@@ -188,7 +196,7 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
         if cli.once {
             break;
         }
-        std::thread::sleep(Duration::from_secs(cli.interval.max(1)));
+        idle(Duration::from_secs(cli.interval.max(1)));
     }
 
     // `Agent/state` ends this run at `unavailable`, and that is the LAST WILL
@@ -198,6 +206,20 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
     // after a killed daemon nobody is either.
     let _ = bus.disconnect();
     std::thread::sleep(Duration::from_millis(500));
+}
+
+/// The wait between polls, ticking as it goes. An `--interval` longer than the
+/// runner's stall window is a slow poll, not a stalled agent, so the idle
+/// stretch keeps the clock moving in slices; only the poll itself can stall.
+fn idle(total: Duration) {
+    const SLICE: Duration = Duration::from_secs(30);
+    let mut left = total;
+    while !left.is_zero() {
+        let nap = left.min(SLICE);
+        std::thread::sleep(nap);
+        left -= nap;
+        apk_plugin_runner::tick();
+    }
 }
 
 /// One tick: the credential-free question, then the three that need a token.

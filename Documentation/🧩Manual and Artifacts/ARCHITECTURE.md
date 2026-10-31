@@ -45,14 +45,20 @@ window) is an orphan nobody polls any more — a NetBox the agent used to point 
 of its leaves are cleared (`publish::orphan_leaves`). A second agent polling a second NetBox
 restates its row every minute, so it is never swept.
 
-`--once` skips the runner, polls once against `--broker`/`--broker-port`, and exits.
+Every pass calls `apk_plugin_runner::tick()`, and so does every 30 s slice of the wait between
+passes, so the runner's per-agent stall clock is armed: a poll that hangs longer than
+`APK_PLUGIN_STALL_SECS` (120 s) exits 75 and compose restarts it, while a long `--interval` does not.
+
+`--once` skips the runner, polls once against `--broker`/`--broker-port` (default
+`MQTT_HOST`/`MQTT_PORT`, via `apk_plugin_runner::broker_address()`), and exits.
 
 ## netbox-sync
 
 Checks for `NETBOX_API_TOKEN_WRITE` first (unless `--dry-run`): without it, exit 1 — or, with
 `--skip-without-token` (the compose one-shot passes it, because DockTor starts the role on every
 bench), a note and exit 0 with nothing written. Then it subscribes to the presence and
-identity wildcards, drains the retained burst until `--settle` s pass with no new retained message
+identity wildcards on `--broker`/`--broker-port` (default `MQTT_HOST`/`MQTT_PORT`; a broker error
+waits as `broker_backoff::Backoff` says, never past `--deadline`), drains the retained burst until `--settle` s pass with no new retained message
 (or `--deadline`), harvests `Discovered` records (optionally one `--protocol`), runs each through
 `sync::Writer`, prints the summary, and exits. Never deletes. Compose runs it with `restart: "no"`, so `Exited (0)` is its healthy state.
 

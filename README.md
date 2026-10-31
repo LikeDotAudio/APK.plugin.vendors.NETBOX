@@ -25,8 +25,8 @@ however its code changes.
 
 | Bin | File | Key | Does |
 |---|---|---|---|
-| `netbox-agent [--netbox URL] [--interval 60] [--limit 50] [--once] [--broker H --broker-port N]` | `src/agent.rs` | `NETBOX_API_TOKEN`, else `NETBOX_API_TOKEN_READ` | polls NetBox every 60 s and publishes it, retained. On `apk_plugin_runner::serve` (broker from `MQTT_HOST`/`MQTT_PORT`); `--once` polls once without the runner, using `--broker`/`--broker-port` |
-| `netbox-sync [--netbox URL] [--broker H] [--broker-port N] [--site "APK Bench"] [--settle 3] [--deadline 60] [--dry-run] [--protocol P] [--skip-without-token]` | `src/sync_main.rs` | `NETBOX_API_TOKEN_WRITE` | subscribes to every presence document (`APK.audio/Discovery/+/+`) and the identity leaves beside them, drains the retained backlog (stops `--settle` s after the last retained message, or at `--deadline`), writes each device into NetBox, prints a summary and exits. Never deletes or retires a device. Not on the runner |
+| `netbox-agent [--netbox URL] [--interval 60] [--limit 50] [--once] [--broker H --broker-port N]` | `src/agent.rs` | `NETBOX_API_TOKEN`, else `NETBOX_API_TOKEN_READ` | polls NetBox every 60 s and publishes it, retained; calls `apk_plugin_runner::tick()` every pass (and every 30 s of the wait), so a wedged poll trips the runner's stall exit. On `apk_plugin_runner::serve` (broker from `MQTT_HOST`/`MQTT_PORT`); `--once` polls once without the runner, using `--broker`/`--broker-port`, else the same `MQTT_HOST`/`MQTT_PORT` |
+| `netbox-sync [--netbox URL] [--broker H] [--broker-port N] [--site "APK Bench"] [--settle 3] [--deadline 60] [--dry-run] [--protocol P] [--skip-without-token]` | `src/sync_main.rs` | `NETBOX_API_TOKEN_WRITE` | subscribes to every presence document (`APK.audio/Discovery/+/+`) and the identity leaves beside them, drains the retained backlog (stops `--settle` s after the last retained message, or at `--deadline`), writes each device into NetBox, prints a summary and exits. Broker from `--broker`/`--broker-port`, else `MQTT_HOST`/`MQTT_PORT`; broker errors are paced by `broker_backoff::Backoff`, never past `--deadline`. Never deletes or retires a device. Not on the runner |
 | `netbox-cli [--netbox URL] [--limit 50] alive\|status\|inventory\|devices\|sites\|racks\|ips\|get <path>` | `src/main.rs` | read key (`alive` needs none) | one question, JSON to stdout |
 | `netbox-cli health` | `src/main.rs`, `src/health.rs` | none | the `Plugin-NETBOX` healthcheck: exit 0 while `netbox-agent`'s last poll found NetBox answering |
 
@@ -53,8 +53,21 @@ reason to exit.
 ## Configuration
 
 `SRC/apkaudio-netbox/config.ini` (`[netbox]`) is **not an input to any binary**:
-it is compiled into `netbox-agent` for the runner to publish, and documents
-`topic_publish`, the NetBox stack (`stack`, `address`) and `token_env`.
+it is compiled into `netbox-agent` for the runner to publish, retained, at
+`APK.audio/System/Protocols/netbox/config`, so it carries only `enabled` and
+`topic_publish` — every key there is a public claim, and an unread one is a
+false one.
+
+Which NetBox, and which credential, live here instead:
+
+- **The stack** is `PODS/POD.database/DATABASE.server.NETBOX/Docker/docker-compose.yml`
+  (`Netbox-App`, published on the host at `127.0.0.1:8082`). The agent is handed
+  its address on argv — `http://Netbox-App:8080` on the compose bridge, by
+  `Docker/docker-compose.yml`.
+- **The read token** is the environment variable `NETBOX_API_TOKEN` (else
+  `NETBOX_API_TOKEN_READ`) — the spelling `netbox_probe.py` and the bench
+  scripts already read; **the write token** is `NETBOX_API_TOKEN_WRITE`. Neither
+  is ever written with a value in a file.
 
 | Variable | Read by |
 |---|---|
@@ -62,6 +75,7 @@ it is compiled into `netbox-agent` for the runner to publish, and documents
 | `NETBOX_API_TOKEN` / `NETBOX_API_TOKEN_READ` | `netbox-agent`, `netbox-cli` |
 | `NETBOX_API_TOKEN_WRITE` | `netbox-sync` |
 | `APK_PLUGIN_BRIDGE_MQTT_HOST` (default `broker`), `APK_BAREMETAL_MQTT_PORT` | compose → the runner / `netbox-sync --broker` |
+| `MQTT_HOST` / `MQTT_PORT` | the runner; also the default for `netbox-sync` and `netbox-agent --once` when `--broker`/`--broker-port` are not given (`apk_plugin_runner::broker_address()`) |
 
 ## Build, run, test
 
@@ -76,7 +90,7 @@ The self test (`src/self_test.rs`, module `netbox`) checks, without a socket:
 the self-test topics build, `config.ini` names the module, every leaf addresses
 a legal topic, `state` needs no credential, an API path gets its trailing slash,
 a slug is never empty, and an overlong id is refused rather than truncated. Last
-checked 2026-10-30: `cargo test -p apkaudio-netbox` — 53 passed; all three
+checked 2026-10-30: `cargo test -p apkaudio-netbox` — 60 passed; all three
 binaries answer `--help`.
 
 `SRC/2026-09-07-every-way-this-repository-connects-to-netbox.md` is a dated
