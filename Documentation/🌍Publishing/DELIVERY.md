@@ -45,4 +45,5 @@ PLUGIN.NETBOX is part of the shared plugin image (`apk-plugins:local`, built fro
 - **CI pinned** — `.github/workflows/ci.yml` uses `plugin-ci.yml@sdk-v0.5`.
 - **Compose volumes from the owner** — the copied `apk-audio-logs`/`mac-lookup-cache` block is replaced by `include: ../../../DISCOVERY.Engine/Docker/plugin-volumes.yml` (standalone plugin-ci needs the next SDK tag to carry that file).
 - **Compose `extends` of plugin-base.yml** — Kept by design: the house plugin pattern (image, capability floor, broker variables and healthcheck declared once by the engine); written down in PRINCIPLES.md.
-
+- **LIB.MAC_LOOKUP pinned by tag** — `apkaudio-maclookup` moved from `rev = "7ba39dd…"` to `tag = "maclookup-v0.2.0"` (published 2026-10-31), so a standalone build gets the shared multi-writer cache and the typed `Mac`; the workspace keeps resolving it through the engine `[patch]`. Verified: workspace `cargo test -p` and a standalone clean copy (no local `[patch]`, tags fetched from GitHub) both pass.
+- **SDK pins at `sdk-v0.7`** — runner, contracts and `plugin-ci.yml` (the peer session's re-pin, carried in this commit).
