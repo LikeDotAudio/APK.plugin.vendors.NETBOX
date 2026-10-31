@@ -13,7 +13,7 @@ docker build -f PODS/POD.THICK/DISCOVERY.Engine/Docker/Dockerfile --target plugi
 
 ## Tested
 
-By hand: `cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-netbox` (70 tests). At run
+By hand: `cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-netbox` (70 tests, 2026-10-31). At run
 time the runner answers `outgoing/selftest_run` for module `netbox`. `netbox-sync --dry-run` is the
 rehearsal before any write.
 
@@ -27,7 +27,7 @@ rebuilds one stack. Output lands on the broker and in NetBox; there is no live U
 
 ## Not automated
 
-* CI: `.github/workflows/ci.yml` runs the SDK `plugin-ci.yml@sdk-v0.5` on push/PR; in the monorepo, the `cargo test` line above.
+* CI: `.github/workflows/ci.yml` runs the SDK `plugin-ci.yml@sdk-v0.7` on push/PR — red on GitHub until the repository secret `APK_DEPS_TOKEN` is set (the crate links the private LIB.MAC_LOOKUP (`maclookup-v0.2.0`); the 2026-10-31 run fails `cargo test` at `could not read Username`) — needs owner; in the monorepo, the `cargo test` line above.
 * Tokens (`NETBOX_API_TOKEN`, `NETBOX_API_TOKEN_WRITE`) are set by hand in the environment.
 * `netbox-sync` is never scheduled: someone runs it.
 * No registry: the image is built on each node.
@@ -40,10 +40,10 @@ PLUGIN.NETBOX is part of the shared plugin image (`apk-plugins:local`, built fro
 - **No hard-coded sibling path / stale lib.rs path** — `config.ini` has no `stack =` path (the stack is named `DATABASE.server.NETBOX`); `lib.rs`, `Cargo.toml` and `api.rs` comments now cite `PODS/POD.database/DATABASE.server.NETBOX`, not `APK:PODS/…`/`Server:Netbox`.
 - **NetBox address from `$NETBOX_URL`, else config.ini (W07 handoff)** — new `src/settings.rs`: `--netbox` → `$NETBOX_URL` → `config.ini [netbox] base_url = http://Netbox-App:8080`; `api::DEFAULT_BASE` (which restated the host port 8082) is deleted, and compose passes `NETBOX_URL: ${APK_NETBOX_URL:-}` instead of restating a default on the command line. Tested by `settings::tests`.
 - **Supported NetBox version range** — `config.ini supported_min = 4.0.0`, `supported_below = 5.0.0`; `netbox-agent` checks `/api/status/` each poll (`judge_version`), writes `supported`/`supportedRange` into the `status` leaf and reports an out-of-range or unreadable version as `partial` with the reason on `Agent/state`. Tested by `settings::tests::versions_compare_by_number_not_by_text` and friends.
-- **One MQTT client constructor** — `agent.rs` and `sync_main.rs` both build their session with `apk_plugin_runner::session::Session` (unique client id, bench credentials, keep-alive; the agent's will via `.last_will`, its drain via `session::paced`). Standalone build needs the next SDK tag (runner `session` module is new; publishing the tag = Needs owner); inside the engine workspace the `[patch]` resolves it today.
+- **One MQTT client constructor** — `agent.rs` and `sync_main.rs` both build their session with `apk_plugin_runner::session::Session` (unique client id, bench credentials, keep-alive; the agent's will via `.last_will`, its drain via `session::paced`). Standalone build needed the next SDK tag at the time (runner `session` module was new); since `sdk-v0.7` it builds standalone (last bullet).
 - **Dated connection audit moved out of SRC** — `git mv` to `Documentation/🔍Audits/2026-09-07-every-way-this-repository-connects-to-netbox.md`, subject paths rewritten to the current tree with a header saying what moved.
-- **CI pinned** — `.github/workflows/ci.yml` uses `plugin-ci.yml@sdk-v0.5`.
-- **Compose volumes from the owner** — the copied `apk-audio-logs`/`mac-lookup-cache` block is replaced by `include: ../../../DISCOVERY.Engine/Docker/plugin-volumes.yml` (standalone plugin-ci needs the next SDK tag to carry that file).
+- **CI pinned** — `.github/workflows/ci.yml` used `plugin-ci.yml@sdk-v0.5` (since re-pinned to `sdk-v0.7`).
+- **Compose volumes from the owner** — the copied `apk-audio-logs`/`mac-lookup-cache` block is replaced by `include: ../../../DISCOVERY.Engine/Docker/plugin-volumes.yml` (standalone plugin-ci needed the next SDK tag to carry that file; `sdk-v0.7` carries `docker/plugin-volumes.yml`).
 - **Compose `extends` of plugin-base.yml** — Kept by design: the house plugin pattern (image, capability floor, broker variables and healthcheck declared once by the engine); written down in PRINCIPLES.md.
 - **LIB.MAC_LOOKUP pinned by tag** — `apkaudio-maclookup` moved from `rev = "7ba39dd…"` to `tag = "maclookup-v0.2.0"` (published 2026-10-31), so a standalone build gets the shared multi-writer cache and the typed `Mac`; the workspace keeps resolving it through the engine `[patch]`. Verified: workspace `cargo test -p` and a standalone clean copy (no local `[patch]`, tags fetched from GitHub) both pass.
-- **SDK pins at `sdk-v0.7`** — runner, contracts and `plugin-ci.yml` (the peer session's re-pin, carried in this commit).
+- **SDK pins at `sdk-v0.7`** — runner, contracts and `plugin-ci.yml` (the peer session's re-pin, carried in this commit). Verified 2026-10-31: `git archive HEAD` alone, `cargo test --all-targets` against GitHub — 70 pass; plugin-ci's compose step reproduced (`plugin-base.yml` + `plugin-volumes.yml` from `sdk-v0.7`, `docker compose config -q`) passes. On GitHub the CI is red on GitHub until the repository secret `APK_DEPS_TOKEN` is set (the crate links the private LIB.MAC_LOOKUP (`maclookup-v0.2.0`); the 2026-10-31 run fails `cargo test` at `could not read Username`) — needs owner.

@@ -12,7 +12,7 @@ The NetBox DCIM bridge: `netbox-agent` reads a closed set of NetBox collections 
 | NetBox REST API (DATABASE.server.NETBOX) | `ureq` in `api.rs` only; token from `NETBOX_API_TOKEN` / `_WRITE` | Anti-Corruption Layer (`api.rs` + `dcim.rs`) |
 | Bus (publish) | retained `APK.audio/System/Protocols/netbox/Device/{host}/…` (`publish.rs`) | Published Language |
 | Bus (read, sync) | `APK.audio/Discovery/+/+`, `APK.audio/System/Protocols/+/Device/#` (`discovered.rs:47-48`), presence via `apkaudio_contracts::discovery_presence` | Customer of the bus contract |
-| APK.plugin.SDK / LIB.MAC_LOOKUP | git deps `sdk-v0.5` / pinned `rev` | Customer (versioned) |
+| APK.plugin.SDK / LIB.MAC_LOOKUP | git deps `sdk-v0.7` / tag `maclookup-v0.2.0` | Customer (versioned) |
 | DISCOVERY.Engine | compose `extends: …/plugin-base.yml` + `include: …/plugin-volumes.yml` (house plugin pattern, kept by design) | Customer |
 | DATABASE.server.NETBOX | `Netbox-App:8080` (`config.ini base_url`, overridable by `$NETBOX_URL`); stack named, not pathed | Customer (its `api_contract.json` pins the fields read) |
 
@@ -22,7 +22,7 @@ The NetBox DCIM bridge: `netbox-agent` reads a closed set of NetBox collections 
 | Coupling & Cohesion | 3 | Code is self-contained; the NetBox address is one setting (`settings.rs`), no sibling path in config; compose `extends`/`include:` the engine's base files (house pattern, kept by design). |
 | Boundary Integrity | 3 | ureq confined to `api.rs`; `dcim.rs` `TABLES` renames every kept NetBox field to an APK name, golden-tested; topic grammar pure in `publish.rs`. |
 | Duplication Control | 3 | Contracts' presence and sanitiser; both MQTT sessions from the runner's `Session`. |
-| Testing & Contracts | 3 | 70 tests incl. golden documents per collection and topic-grammar tests; supported NetBox range checked from `/api/status/` each poll; SDK CI pinned to `@sdk-v0.5`. |
+| Testing & Contracts | 3 | 70 tests incl. golden documents per collection and topic-grammar tests; supported NetBox range checked from `/api/status/` each poll; SDK CI pinned to `@sdk-v0.7`. |
 | Change management | 3 | Supported range in `config.ini`, verdict on `Agent/state`; the dated 2026-09-07 audit moved into the wiki with current paths. |
 Score key: 3 meets the standard · 2 minor gaps · 1 significant gaps · 0 absent / violated.
 
