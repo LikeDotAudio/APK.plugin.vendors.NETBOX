@@ -48,7 +48,9 @@
 use apkaudio_contracts::agent_state::{agent_topic, AgentReport, AGENT_LEAF_STATE};
 use apkaudio_netbox::{api, dcim, health, publish};
 use clap::Parser;
-use rumqttc::{Client, LastWill, MqttOptions, QoS};
+use apk_plugin_runner::session::{paced, Session};
+use apkaudio_netbox::settings::Supported;
+use rumqttc::{Client, QoS};
 use serde_json::Value;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -56,8 +58,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[command(name = "netbox-agent")]
 #[command(about = "Publish the bench's NetBox inventory to the DataBus")]
 struct Cli {
-    /// The NetBox base URL.
-    #[arg(long, default_value = api::DEFAULT_BASE)]
+    /// The NetBox base URL. Default: `$NETBOX_URL`, else `config.ini [netbox] base_url`.
+    #[arg(long, default_value_t = apkaudio_netbox::settings::base_url())]
     netbox: String,
 
     /// Broker host for `--once`. Defaults to the runner's own answer
@@ -112,7 +114,7 @@ fn main() {
     apk_plugin_runner::serve(
         apk_plugin_runner::Plugin {
             token: "netbox",
-            config_ini: include_str!("../config.ini"),
+            config_ini: apkaudio_netbox::settings::CONFIG_INI,
             self_test: apkaudio_netbox::self_test::self_test_json,
         },
         vec![("netbox-agent", Box::new(move |host: String, port: u16| run(cli, &host, port)))],
@@ -123,26 +125,19 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
     // The READ key only. See the header: this binary must not be able to write.
     let client = api::Client::new(&cli.netbox, &api::token_from_environment());
 
-    // The client id carries the address, because a second NetBox would be a
-    // second process and a shared id makes the broker disconnect all but one
-    // in a loop.
-    let client_id = format!(
-        "apkaudio-netbox-{}",
-        apkaudio_contracts::topics::sanitize_segment(&cli.netbox)
-    );
-    let mut options = MqttOptions::new(client_id, broker, broker_port);
-    options.set_keep_alive(Duration::from_secs(30));
-    if let Some((user, secret)) = apkaudio_contracts::broker_auth::credentials() {
-        options.set_credentials(user, secret);
-    }
-    // The will is the agent's own state and not NetBox's: if this process dies,
-    // what stops being true is that anybody is asking. The last known inventory
-    // stays retained on purpose.
+    // ONE CONSTRUCTOR (2026-10-30 audit, NETBOX #4): the runner's `Session`
+    // gives the unique client id (`apk-netbox-agent-<node>-<pid>-<nonce>`, so a
+    // second NetBox agent never kicks this one off the broker), the bench
+    // credentials and the keep-alive; `netbox-sync` builds its session the same
+    // way. The will is the agent's own state and not NetBox's: if this process
+    // dies, what stops being true is that anybody is asking. The last known
+    // inventory stays retained on purpose.
+    let mut session = Session::new(publish::PROTO, "agent").to(broker, broker_port).capacity(32);
     if let Ok(topic) = agent_topic(publish::PROTO, AGENT_LEAF_STATE) {
-        options.set_last_will(LastWill::new(topic, "unavailable", QoS::AtLeastOnce, true));
+        session = session.last_will(topic, "unavailable");
     }
-
-    let (bus, mut connection) = Client::new(options, 32);
+    let label = session.label();
+    let (bus, mut connection) = session.connect();
     // THE ORPHAN SWEEP (LOOSE-plugin-netbox-a-retained-…-8081state). Every
     // leaf is retained and the host is in the topic, so a NetBox this agent
     // used to poll stays on the broker for ever unless somebody clears it.
@@ -153,21 +148,16 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
     let sweeper = bus.clone();
     let own = cli.netbox.clone();
     std::thread::spawn(move || {
-        apkaudio_contracts::broker_backoff::drain(
-            publish::PROTO,
-            connection.iter(),
-            |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_)),
-            |event| {
-                let rumqttc::Event::Incoming(rumqttc::Packet::Publish(p)) = event else { return };
-                if !p.retain {
-                    return;
-                }
-                for topic in publish::orphan_leaves(&p.topic, &p.payload, &own, now_ms()) {
-                    eprintln!("🧹 [NETBOX] clearing orphaned retained {topic}");
-                    let _ = sweeper.try_publish(topic, QoS::AtLeastOnce, true, Vec::<u8>::new());
-                }
-            },
-        );
+        for event in paced(&label, &mut connection) {
+            let rumqttc::Event::Incoming(rumqttc::Packet::Publish(p)) = event else { continue };
+            if !p.retain {
+                continue;
+            }
+            for topic in publish::orphan_leaves(&p.topic, &p.payload, &own, now_ms()) {
+                eprintln!("🧹 [NETBOX] clearing orphaned retained {topic}");
+                let _ = sweeper.try_publish(topic, QoS::AtLeastOnce, true, Vec::<u8>::new());
+            }
+        }
     });
 
     eprintln!(
@@ -257,9 +247,13 @@ fn poll_once(bus: &Client, client: &api::Client, limit: usize, said: &mut health
 
     let mut published: Vec<&str> = Vec::new();
     let mut first_failure: Option<String> = None;
+    let mut version_note: Option<String> = None;
     for (leaf, read) in asked {
         match read(client) {
-            Ok(body) => {
+            Ok(mut body) => {
+                if leaf == "status" {
+                    version_note = judge_version(&mut body, said);
+                }
                 send(bus, host, leaf, publish::envelope(host, leaf, at, body));
                 published.push(leaf);
             }
@@ -294,8 +288,38 @@ fn poll_once(bus: &Client, client: &api::Client, limit: usize, said: &mut health
     } else {
         send(bus, host, "state", publish::reachable(host, at, &published, true));
     }
-    report(bus, host, published.len(), wanted, true);
+    report_with(bus, host, published.len(), wanted, true, version_note.as_deref());
     Ok(())
+}
+
+/// THE SUPPORTED-VERSION CHECK (2026-10-30 audit, NETBOX #3). `dcim.rs`'s
+/// field table was measured against NetBox 4.x; a NetBox outside
+/// `config.ini [netbox] supported_min..supported_below` may have renamed what
+/// that table reads. The verdict is written into the `status` leaf
+/// (`supported`, `supportedRange`) and returned as the note `Agent/state`
+/// carries — `Some` only when the version is outside the range or unreadable,
+/// which also turns the agent's state to `partial`.
+fn judge_version(status: &mut Value, said: &mut health::Said) -> Option<String> {
+    let version = status["netboxVersion"].as_str().unwrap_or_default().to_string();
+    let Some(range) = Supported::configured() else {
+        return Some("config.ini declares no supported NetBox range".to_string());
+    };
+    let verdict = range.admits(&version);
+    status["supported"] = verdict.map(Value::Bool).unwrap_or(Value::Null);
+    status["supportedRange"] = Value::String(range.describe());
+    match verdict {
+        Some(true) => None,
+        Some(false) => {
+            let note = format!("NetBox {version} is outside the supported range {}", range.describe());
+            said.say(format!("⚠️  [NETBOX] {note}"));
+            Some(note)
+        }
+        None => {
+            let note = format!("NetBox reported no readable version ({version:?}); supported {}", range.describe());
+            said.say(format!("⚠️  [NETBOX] {note}"));
+            Some(note)
+        }
+    }
 }
 
 /// The agent's own account of itself, on the same leaves every other hunter
@@ -306,10 +330,20 @@ fn poll_once(bus: &Client, client: &api::Client, limit: usize, said: &mut health
 /// unavailable would put a fault on a container that is working. `wanted: 0`
 /// is how that case reaches here.
 fn report(bus: &Client, host: &str, got: usize, wanted: usize, alive: bool) {
-    let detail = format!("{host}: {got} of {wanted} credentialled leaves");
+    report_with(bus, host, got, wanted, alive, None)
+}
+
+/// [`report`], with the version verdict: an unsupported NetBox is `partial`
+/// and says why in the detail.
+fn report_with(bus: &Client, host: &str, got: usize, wanted: usize, alive: bool, version_note: Option<&str>) {
+    let mut detail = format!("{host}: {got} of {wanted} credentialled leaves");
+    if let Some(note) = version_note {
+        detail.push_str("; ");
+        detail.push_str(note);
+    }
     let state = if !alive {
         AgentReport::unavailable(publish::PROTO, &detail)
-    } else if wanted == 0 || got < wanted {
+    } else if wanted == 0 || got < wanted || version_note.is_some() {
         AgentReport::partial(publish::PROTO, &detail)
     } else {
         AgentReport::listening(publish::PROTO, &detail)

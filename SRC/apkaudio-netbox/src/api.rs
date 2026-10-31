@@ -66,31 +66,10 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// immediately or there is no container listening.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// The address `Server:Netbox/docker-compose.yml` publishes.
-///
-/// THIS COMMENT USED TO SAY "three copies of one fact", AND IT WAS COUNTING
-/// ITSELF SHORT — which is how the fourth one stayed. Measured 2026-09-07 by
-/// `.apk.scripts/audit_netbox_alignment.py --section B`, these are every place
-/// a RUNNING program takes the address from, as opposed to prose about it:
-///
-/// | where | what reads it |
-/// |---|---|
-/// | `Server:Netbox/docker-compose.yml` | docker, publishing the port — the origin of the fact |
-/// | `docker scripts/endpoints.sh` | three `emit_endpoint Netbox-App` rows; the dashboard, `apps.sh`, `api.sh` and `netbox_probe.py` all resolve through it |
-/// | `config.ini` beside this crate | published by apk-plugin-runner as the module's config, not read by this crate's code |
-/// | here | this crate, which must build with no shell in reach |
-///
-/// `Server:Netbox/netbox_probe.py` was the fifth until PLAN-687.01 and is not
-/// one any more: it reads the `endpoints.sh` declaration instead of carrying a
-/// `DEFAULT_NETBOX` of its own.
-///
-/// This one is not lifted into a shared constant because the two trees do not
-/// share a language, and this crate must compile on a box with no checkout of
-/// the shell scripts beside it. The compose `ports:` line is what settles a
-/// disagreement, and the root `./.apk.scripts/check.sh netbox-port` lane fails
-/// when this, `config.ini`, `endpoints.sh` or WEB.OsApi's default does not match
-/// it (`8081` moved to `8082` on 2026-10-30: a host service took 8081).
-pub const DEFAULT_BASE: &str = "http://127.0.0.1:8082";
+// NO DEFAULT ADDRESS HERE (2026-10-30 audit, NETBOX #2). The address is
+// `settings::base_url()` — `--netbox`, else `$NETBOX_URL`, else
+// `config.ini [netbox] base_url` — and the bench's HOST port is restated
+// nowhere in this crate: DATABASE.server.NETBOX's compose `ports:` line owns it.
 
 /// The environment variables holding a READ token, in the order they are tried.
 ///
@@ -424,28 +403,28 @@ mod tests {
     /// token and is not.
     #[test]
     fn a_path_gets_the_slash_netbox_insists_on() {
-        let client = Client::new("http://127.0.0.1:8082", "");
-        assert_eq!(client.url_for("dcim/devices"), "http://127.0.0.1:8082/api/dcim/devices/");
-        assert_eq!(client.url_for("/dcim/devices/"), "http://127.0.0.1:8082/api/dcim/devices/");
-        assert_eq!(client.url_for("status/"), "http://127.0.0.1:8082/api/status/");
+        let client = Client::new("http://netbox.test:8080", "");
+        assert_eq!(client.url_for("dcim/devices"), "http://netbox.test:8080/api/dcim/devices/");
+        assert_eq!(client.url_for("/dcim/devices/"), "http://netbox.test:8080/api/dcim/devices/");
+        assert_eq!(client.url_for("status/"), "http://netbox.test:8080/api/status/");
     }
 
     /// A base with a trailing slash must not produce a doubled one — an empty
     /// path level is not the same URL and NetBox does not serve it.
     #[test]
     fn a_trailing_slash_on_the_base_is_absorbed() {
-        let client = Client::new("http://127.0.0.1:8082/", "");
-        assert_eq!(client.base(), "http://127.0.0.1:8082");
-        assert_eq!(client.url_for("status/"), "http://127.0.0.1:8082/api/status/");
+        let client = Client::new("http://netbox.test:8080/", "");
+        assert_eq!(client.base(), "http://netbox.test:8080");
+        assert_eq!(client.url_for("status/"), "http://netbox.test:8080/api/status/");
     }
 
     /// Construction sends nothing, so a client for an address with no NetBox
     /// behind it is still constructible. Every failure belongs to a request.
     #[test]
     fn a_client_with_no_token_is_built_rather_than_refused() {
-        let client = Client::new(DEFAULT_BASE, "");
+        let client = Client::new("http://netbox.test:8080", "");
         assert!(!client.has_token());
-        assert_eq!(client.base(), DEFAULT_BASE);
+        assert_eq!(client.base(), "http://netbox.test:8080");
     }
 
     /// The distinction the enum exists for: a refusal is not an outage. If

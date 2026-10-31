@@ -11,8 +11,8 @@ edition = "2024"
 # NetBox is the opposite direction: it is the written-down answer to "what is
 # on the bench, and where", and this crate puts that answer on the DataBus so a
 # display does not have to hold a NetBox session to draw a rack. The stack it
-# reaches is `APK:PODS/DATABASE.server.NETBOX/Docker/docker-compose.yml`, five upstream
-# containers on `127.0.0.1:8082`.
+# reaches is `PODS/POD.database/DATABASE.server.NETBOX`, five upstream
+# containers; the address is `src/settings.rs` (argv, $NETBOX_URL, config.ini).
 #
 # TWO BINARIES AND ONE LIBRARY, the same split both switch crates state their
 # reason for. `netbox-cli` asks one question and exits; `netbox-agent` holds a
@@ -35,7 +35,7 @@ apkaudio-maclookup = { git = "https://github.com/LikeDotAudio/APK.plugin.protoco
 # asks a handful of questions and exits. There is no runtime to borrow.
 #
 # NO TLS FEATURE, and that is a statement rather than an omission. The stack
-# publishes on `127.0.0.1:8082` over plain HTTP and terminates nothing; a
+# publishes over plain HTTP and terminates nothing; a
 # NetBox behind a TLS reverse proxy is out of scope here and will fail with a
 # transport error rather than silently downgrade.
 ureq = { version = "2.12", features = ["json"] }

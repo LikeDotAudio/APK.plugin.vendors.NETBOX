@@ -25,11 +25,17 @@
 //! reported as a partial read. `inventory()` returns a row for every collection
 //! including the zeroes, and that is why.
 //!
-//! THE ROWS ARE TRIMMED, NOT SUMMARISED. Every field kept below is copied from
-//! the API answer unmodified; nothing here computes a status, renames a value
-//! or fills a blank. A consumer of the bus and a consumer of `netbox-cli`'s
-//! stdout must read the same words for the same object, and the cheapest way to
-//! guarantee that is for this module to do no arithmetic.
+//! THE BUS SPEAKS APK NAMES, AND ONE TABLE SAYS WHICH (2026-10-30 audit,
+//! NETBOX #1). Every kept field is renamed from NetBox's spelling
+//! (`u_height`, `device_type.manufacturer.name`, `rq-workers-running`) into an
+//! APK-owned camelCase key by exactly one row of [`TABLES`], so a NetBox
+//! schema change is an edit to one row here and never a change to what
+//! `…/netbox/Device/…` consumers read. The VALUES are trimmed, not
+//! summarised: nothing here computes a status or fills a blank, so the bus and
+//! `netbox-cli`'s stdout carry the same words for the same object. Each
+//! collection has a golden test (raw NetBox row in, whole APK document out).
+//! The NetBox fields [`TABLES`] reads are the ones
+//! `DATABASE.server.NETBOX/SRC/api_contract.json` holds the real NetBox to.
 
 use crate::api::{Client, Error};
 use serde_json::{json, Map, Value};
@@ -61,6 +67,119 @@ pub const COLLECTIONS: [(&str, &str); 8] = [
 /// always tell it is looking at a page.
 pub const DEFAULT_PAGE: usize = 50;
 
+/// Where an APK field's value is found in a NetBox object.
+#[derive(Debug, Clone, Copy)]
+pub enum Source {
+    /// A top-level field, as it arrives.
+    Field(&'static str),
+    /// A choice field `{"value", "label"}` — the LABEL, which is what NetBox's
+    /// own UI renders. The `value` is not carried: nothing branches on it.
+    Label(&'static str),
+    /// A nested reference's `name`.
+    Name(&'static str),
+    /// A nested reference's `display`, else its `model` (device types have no
+    /// `name`, and NetBox has answered both shapes across 4.x).
+    Display(&'static str),
+    /// A path through nested objects.
+    Path(&'static [&'static str]),
+}
+
+/// One row of the translation: the APK name on the bus, and where NetBox keeps it.
+pub type Rename = (&'static str, Source);
+
+use Source::{Display, Field, Label, Name, Path};
+
+/// `/api/status/`. `plugins` is added by [`status`] (the sorted key list).
+pub const STATUS_FIELDS: &[Rename] = &[
+    ("netboxVersion", Field("netbox-version")),
+    ("fullVersion", Field("netbox-full-version")),
+    ("djangoVersion", Field("django-version")),
+    ("pythonVersion", Field("python-version")),
+    ("hostname", Field("hostname")),
+    ("rqWorkersRunning", Field("rq-workers-running")),
+];
+
+/// `dcim/sites/`.
+pub const SITE_FIELDS: &[Rename] = &[
+    ("id", Field("id")),
+    ("name", Field("name")),
+    ("slug", Field("slug")),
+    ("status", Label("status")),
+    ("deviceCount", Field("device_count")),
+    ("rackCount", Field("rack_count")),
+];
+
+/// `dcim/racks/` — including `uHeight`, because a rack elevation is the one
+/// drawing this whole inventory exists to make possible.
+pub const RACK_FIELDS: &[Rename] = &[
+    ("id", Field("id")),
+    ("name", Field("name")),
+    ("site", Name("site")),
+    ("status", Label("status")),
+    ("uHeight", Field("u_height")),
+    ("deviceCount", Field("device_count")),
+];
+
+/// `ipam/ip-addresses/`. `assignedTo` is flattened to a name because the raw
+/// field is a nested object carrying three URLs back into the API.
+pub const ADDRESS_FIELDS: &[Rename] = &[
+    ("id", Field("id")),
+    ("address", Field("address")),
+    ("family", Path(&["family", "value"])),
+    ("status", Label("status")),
+    ("dnsName", Field("dns_name")),
+    ("assignedTo", Name("assigned_object")),
+];
+
+/// `dcim/devices/` — what a rack drawing and a device list both need. The
+/// nested references are flattened HERE so no consumer follows a NetBox URL.
+/// `position` is the U the device's bottom sits at, a float in NetBox 4
+/// because half-U mounts exist.
+pub const DEVICE_FIELDS: &[Rename] = &[
+    ("id", Field("id")),
+    ("name", Field("name")),
+    ("status", Label("status")),
+    ("site", Name("site")),
+    ("rack", Name("rack")),
+    ("position", Field("position")),
+    ("role", Name("role")),
+    ("deviceType", Display("device_type")),
+    ("manufacturer", Path(&["device_type", "manufacturer", "name"])),
+    ("serial", Field("serial")),
+    ("primaryIp", Path(&["primary_ip", "address"])),
+];
+
+/// Every translation table, by the document it shapes — the one place a
+/// NetBox field name meets an APK one.
+pub const TABLES: [(&str, &[Rename]); 5] = [
+    ("status", STATUS_FIELDS),
+    ("sites", SITE_FIELDS),
+    ("racks", RACK_FIELDS),
+    ("addresses", ADDRESS_FIELDS),
+    ("devices", DEVICE_FIELDS),
+];
+
+/// One value out of a NetBox object, by its [`Source`]; null when absent.
+///
+/// NULL RATHER THAN AN EMPTY STRING, and rather than the string "null": a
+/// device that is racked nowhere and a device whose rack is called "" are
+/// different facts, and a display drawing the second one has been lied to.
+fn pick(row: &Value, source: Source) -> Value {
+    let found = match source {
+        Field(key) => row.get(key),
+        Label(key) => row.get(key).and_then(|v| v.get("label")),
+        Name(key) => row.get(key).and_then(|v| v.get("name")),
+        Display(key) => row.get(key).and_then(|v| v.get("display").or_else(|| v.get("model"))),
+        Path(keys) => keys.iter().try_fold(row, |at, key| at.get(*key)),
+    };
+    found.filter(|v| !v.is_null()).cloned().unwrap_or(Value::Null)
+}
+
+/// A NetBox object, translated by `table` into its APK document.
+pub fn translate(row: &Value, table: &[Rename]) -> Value {
+    Value::Object(table.iter().map(|(apk, source)| (apk.to_string(), pick(row, *source))).collect())
+}
+
 /// `/api/status/`, trimmed to what is worth watching.
 ///
 /// `rqWorkersRunning` IS THE ONE TO WATCH, and it is lifted to the top level
@@ -71,15 +190,15 @@ pub const DEFAULT_PAGE: usize = 50;
 /// it is published as a number and judged by whoever reads it.
 pub fn status(client: &Client) -> Result<Value, Error> {
     let document = client.status()?;
-    Ok(json!({
-        "netboxVersion": document.get("netbox-version").cloned().unwrap_or(Value::Null),
-        "fullVersion": document.get("netbox-full-version").cloned().unwrap_or(Value::Null),
-        "djangoVersion": document.get("django-version").cloned().unwrap_or(Value::Null),
-        "pythonVersion": document.get("python-version").cloned().unwrap_or(Value::Null),
-        "hostname": document.get("hostname").cloned().unwrap_or(Value::Null),
-        "rqWorkersRunning": document.get("rq-workers-running").cloned().unwrap_or(Value::Null),
-        "plugins": plugin_names(&document),
-    }))
+    Ok(status_document(&document))
+}
+
+/// The `/api/status/` answer, translated — split from [`status`] so it is
+/// testable with no NetBox.
+pub fn status_document(document: &Value) -> Value {
+    let mut out = translate(document, STATUS_FIELDS);
+    out["plugins"] = plugin_names(document);
+    out
 }
 
 /// How many of each collection there are — the cheapest complete answer to
@@ -151,120 +270,43 @@ pub fn sites(client: &Client, page: usize) -> Result<Value, Error> {
     Ok(json!({
         "count": count,
         "returned": rows.len(),
-        "sites": rows.iter().map(|row| json!({
-            "id": row.get("id").cloned().unwrap_or(Value::Null),
-            "name": row.get("name").cloned().unwrap_or(Value::Null),
-            "slug": row.get("slug").cloned().unwrap_or(Value::Null),
-            "status": nested_label(row, "status"),
-            "deviceCount": row.get("device_count").cloned().unwrap_or(Value::Null),
-            "rackCount": row.get("rack_count").cloned().unwrap_or(Value::Null),
-        })).collect::<Vec<_>>(),
+        "sites": rows.iter().map(|row| translate(row, SITE_FIELDS)).collect::<Vec<_>>(),
     }))
 }
 
-/// The racks, trimmed — including `uHeight`, because a rack elevation is the
-/// one drawing this whole inventory exists to make possible.
+/// The racks, translated by [`RACK_FIELDS`].
 pub fn racks(client: &Client, page: usize) -> Result<Value, Error> {
     let (count, rows) = client.list("dcim/racks/", page)?;
     Ok(json!({
         "count": count,
         "returned": rows.len(),
-        "racks": rows.iter().map(|row| json!({
-            "id": row.get("id").cloned().unwrap_or(Value::Null),
-            "name": row.get("name").cloned().unwrap_or(Value::Null),
-            "site": nested_name(row, "site"),
-            "status": nested_label(row, "status"),
-            "uHeight": row.get("u_height").cloned().unwrap_or(Value::Null),
-            "deviceCount": row.get("device_count").cloned().unwrap_or(Value::Null),
-        })).collect::<Vec<_>>(),
+        "racks": rows.iter().map(|row| translate(row, RACK_FIELDS)).collect::<Vec<_>>(),
     }))
 }
 
-/// The IP addresses, trimmed. `assignedTo` is flattened to a name because the
-/// raw field is a nested object carrying three URLs back into the API, and a
-/// display that has to follow one of them to draw a label is a display making
-/// requests this crate was written to make unnecessary.
+/// The IP addresses, translated by [`ADDRESS_FIELDS`].
 pub fn ip_addresses(client: &Client, page: usize) -> Result<Value, Error> {
     let (count, rows) = client.list("ipam/ip-addresses/", page)?;
     Ok(json!({
         "count": count,
         "returned": rows.len(),
-        "addresses": rows.iter().map(|row| json!({
-            "id": row.get("id").cloned().unwrap_or(Value::Null),
-            "address": row.get("address").cloned().unwrap_or(Value::Null),
-            "family": row.get("family").and_then(|f| f.get("value")).cloned().unwrap_or(Value::Null),
-            "status": nested_label(row, "status"),
-            "dnsName": row.get("dns_name").cloned().unwrap_or(Value::Null),
-            "assignedTo": nested_name(row, "assigned_object"),
-        })).collect::<Vec<_>>(),
+        "addresses": rows.iter().map(|row| translate(row, ADDRESS_FIELDS)).collect::<Vec<_>>(),
     }))
 }
 
-/// One device row, cut to what a rack drawing and a device list both need.
-///
-/// The nested references — site, rack, role, device type, primary IP — are
-/// flattened to their display strings HERE and not by the consumer, so the bus
-/// payload and the CLI's stdout carry the same words. A `null` means NetBox had
-/// no value, never that this function could not find one.
+/// One device row, translated by [`DEVICE_FIELDS`].
 fn device_row(row: &Value) -> Value {
-    json!({
-        "id": row.get("id").cloned().unwrap_or(Value::Null),
-        "name": row.get("name").cloned().unwrap_or(Value::Null),
-        "status": nested_label(row, "status"),
-        "site": nested_name(row, "site"),
-        "rack": nested_name(row, "rack"),
-        // `position` is the U the device's bottom sits at, and it is a float
-        // in NetBox 4 because half-U mounts exist. Copied as it arrives.
-        "position": row.get("position").cloned().unwrap_or(Value::Null),
-        "role": nested_name(row, "role"),
-        "deviceType": nested_display(row, "device_type"),
-        "manufacturer": row
-            .get("device_type")
-            .map(|dt| nested_name(dt, "manufacturer"))
-            .unwrap_or(Value::Null),
-        "serial": row.get("serial").cloned().unwrap_or(Value::Null),
-        "primaryIp": row
-            .get("primary_ip")
-            .and_then(|ip| ip.get("address"))
-            .cloned()
-            .unwrap_or(Value::Null),
-    })
+    translate(row, DEVICE_FIELDS)
 }
 
-/// `{"name": …}` out of a nested reference, or null.
-///
-/// NULL RATHER THAN AN EMPTY STRING, and rather than the string "null": a
-/// device that is racked nowhere and a device whose rack is called "" are
-/// different facts, and a display drawing the second one has been lied to.
-fn nested_name(row: &Value, key: &str) -> Value {
-    row.get(key)
-        .and_then(|value| value.get("name"))
-        .cloned()
-        .unwrap_or(Value::Null)
+#[cfg(test)]
+fn nested_display(row: &Value, key: &'static str) -> Value {
+    pick(row, Display(key))
 }
 
-/// `{"display": …}` out of a nested reference, or null. Device types have no
-/// `name` — their human-readable string is `display`, and `model` is the half
-/// of it that omits the manufacturer.
-fn nested_display(row: &Value, key: &str) -> Value {
-    row.get(key)
-        .and_then(|value| value.get("display").or_else(|| value.get("model")))
-        .cloned()
-        .unwrap_or(Value::Null)
-}
-
-/// `{"label": …}` out of a choice field, or null.
-///
-/// A NetBox choice is `{"value": "active", "label": "Active"}`. The LABEL is
-/// taken because it is what NetBox itself renders, so a screen drawn from this
-/// bus payload matches the screen drawn from NetBox's own UI. The `value` is
-/// the machine-stable half and is deliberately not carried: nothing downstream
-/// branches on it, and publishing both invites two answers to one question.
-fn nested_label(row: &Value, key: &str) -> Value {
-    row.get(key)
-        .and_then(|value| value.get("label"))
-        .cloned()
-        .unwrap_or(Value::Null)
+#[cfg(test)]
+fn nested_label(row: &Value, key: &'static str) -> Value {
+    pick(row, Label(key))
 }
 
 /// The installed plugin names, sorted. `{}` on a stock stack, which is the
@@ -386,5 +428,108 @@ mod tests {
             plugin_names(&json!({ "plugins": { "zed": "1", "abc": "2" } })),
             json!(["abc", "zed"])
         );
+    }
+
+    // ---- golden tests: one per translated collection (audit NETBOX #1) ----
+    // A raw NetBox 4.7 row in (with the URLs and extra fields NetBox sends),
+    // the WHOLE APK document out. A NetBox rename breaks exactly one of these
+    // and is fixed by one row of `TABLES`; a bus rename breaks it too, which is
+    // the point — the bus shape is a contract.
+
+    #[test]
+    fn golden_status() {
+        let raw = json!({
+            "netbox-version": "4.7.0", "netbox-full-version": "4.7.0-Docker-3.4.1",
+            "django-version": "5.2.6", "python-version": "3.12.3",
+            "hostname": "Netbox-App", "rq-workers-running": 1,
+            "plugins": { "netbox_topology_views": "4.2.0" }, "installed-apps": { "django": "5.2.6" }
+        });
+        assert_eq!(status_document(&raw), json!({
+            "netboxVersion": "4.7.0", "fullVersion": "4.7.0-Docker-3.4.1",
+            "djangoVersion": "5.2.6", "pythonVersion": "3.12.3",
+            "hostname": "Netbox-App", "rqWorkersRunning": 1,
+            "plugins": ["netbox_topology_views"]
+        }));
+    }
+
+    #[test]
+    fn golden_site() {
+        let raw = json!({
+            "id": 1, "url": "http://x/api/dcim/sites/1/", "display": "APK Bench",
+            "name": "APK Bench", "slug": "apk-bench",
+            "status": { "value": "active", "label": "Active" },
+            "device_count": 13, "rack_count": 2, "tenant": null
+        });
+        assert_eq!(translate(&raw, SITE_FIELDS), json!({
+            "id": 1, "name": "APK Bench", "slug": "apk-bench", "status": "Active",
+            "deviceCount": 13, "rackCount": 2
+        }));
+    }
+
+    #[test]
+    fn golden_rack() {
+        let raw = json!({
+            "id": 2, "url": "http://x/api/dcim/racks/2/", "name": "Rack A",
+            "site": { "id": 1, "url": "http://x/api/dcim/sites/1/", "name": "APK Bench", "slug": "apk-bench" },
+            "status": { "value": "active", "label": "Active" },
+            "u_height": 42, "device_count": 7, "starting_unit": 1
+        });
+        assert_eq!(translate(&raw, RACK_FIELDS), json!({
+            "id": 2, "name": "Rack A", "site": "APK Bench", "status": "Active",
+            "uHeight": 42, "deviceCount": 7
+        }));
+    }
+
+    #[test]
+    fn golden_ip_address() {
+        let raw = json!({
+            "id": 9, "url": "http://x/api/ipam/ip-addresses/9/", "address": "10.201.100.190/24",
+            "family": { "value": 4, "label": "IPv4" },
+            "status": { "value": "active", "label": "Active" },
+            "dns_name": "apk-sw-01.bench",
+            "assigned_object": { "id": 3, "url": "http://x/api/dcim/interfaces/3/", "name": "eth0", "device": { "name": "APK-SW-01" } }
+        });
+        assert_eq!(translate(&raw, ADDRESS_FIELDS), json!({
+            "id": 9, "address": "10.201.100.190/24", "family": 4, "status": "Active",
+            "dnsName": "apk-sw-01.bench", "assignedTo": "eth0"
+        }));
+    }
+
+    #[test]
+    fn golden_device() {
+        let raw = json!({
+            "id": 7, "url": "http://x/api/dcim/devices/7/", "name": "APK-SW-01",
+            "status": { "value": "active", "label": "Active" },
+            "site": { "id": 1, "name": "APK Bench" }, "rack": { "id": 2, "name": "Rack A" },
+            "position": 12.5, "role": { "id": 3, "name": "Switch" },
+            "device_type": { "id": 4, "model": "TEG-240WS", "display": "TRENDnet TEG-240WS",
+                             "manufacturer": { "id": 5, "name": "TRENDnet" } },
+            "serial": "CA2304000123", "asset_tag": null,
+            "primary_ip": { "id": 9, "address": "10.201.100.190/24" }, "custom_fields": {}
+        });
+        assert_eq!(device_row(&raw), json!({
+            "id": 7, "name": "APK-SW-01", "status": "Active", "site": "APK Bench", "rack": "Rack A",
+            "position": 12.5, "role": "Switch", "deviceType": "TRENDnet TEG-240WS",
+            "manufacturer": "TRENDnet", "serial": "CA2304000123", "primaryIp": "10.201.100.190/24"
+        }));
+    }
+
+    /// The APK side of every table is the house spelling — camelCase, no
+    /// NetBox `_`/`-` leaking through — and no table names a key twice.
+    #[test]
+    fn every_bus_name_is_apk_owned_and_unique() {
+        for (doc, table) in TABLES {
+            let mut names: Vec<&str> = table.iter().map(|(apk, _)| *apk).collect();
+            for name in &names {
+                assert!(
+                    name.chars().all(|c| c.is_ascii_alphanumeric()) && name.starts_with(|c: char| c.is_ascii_lowercase()),
+                    "{doc}.{name} is not an APK camelCase name"
+                );
+            }
+            let total = names.len();
+            names.sort_unstable();
+            names.dedup();
+            assert_eq!(names.len(), total, "{doc} names a bus key twice");
+        }
     }
 }

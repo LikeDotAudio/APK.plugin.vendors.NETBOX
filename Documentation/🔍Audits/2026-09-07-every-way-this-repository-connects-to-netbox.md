@@ -1,19 +1,27 @@
 ---
 subject:
-  - APK:PODS/Server:Netbox/Docker/docker-compose.yml
-  - APK:PODS/Server:Netbox/SRC/netbox_probe.py
-  - APK:PODS/Server:Netbox/SRC/upstream.json
-  - APK:PODS/DockTor/SRC/docker scripts/apps.sh
-  - APK:PODS/DockTor/SRC/docker scripts/api.sh
-  - APK:PODS/DockTor/SRC/docker scripts/endpoints.sh
-  - APK:PODS/APK:BareMetal/SRC/Core/orchestrator/src/broker.rs
-  - APK:PODS/APK:BareMetal/SRC/Core/orchestrator/src/mqtt.rs
-  - APK:PODS/APK:BareMetal/SRC/Core/orchestrator/src/self_test.rs
-  - APK:PODS/APK:BareMetal/SRC/contracts/schemas/DeviceRecord.schema.json
+  - PODS/POD.database/DATABASE.server.NETBOX/Docker/docker-compose.yml
+  - PODS/POD.database/DATABASE.server.NETBOX/SRC/netbox_probe.py
+  - PODS/POD.database/DATABASE.server.NETBOX/SRC/upstream.json
+  - PODS/POD.manager/MANAGER.Docktor/K8/apps.sh
+  - PODS/POD.manager/MANAGER.Docktor/K8/api.sh
+  - PODS/POD.manager/MANAGER.Docktor/K8/endpoints.sh
+  - PODS/POD.THICK/NODE.BareMetal/SRC/Core/orchestrator/src/broker.rs
+  - PODS/POD.THICK/NODE.BareMetal/SRC/Core/orchestrator/src/mqtt.rs
+  - PODS/POD.THICK/NODE.BareMetal/SRC/Core/orchestrator/src/self_test.rs
+  - contracts/schemas/DeviceRecord.schema.json
   - APK:Documentation/003_📖🔧🧩 Manual and Artifacts/Netbox-DCIM-Container.md
   - .apk.scripts/audit_netbox_alignment.py
   - .apk.scripts/check.sh
 ---
+
+> **Moved 2026-10-30** from `SRC/` into the wiki's 🔍Audits lane (architecture audit, NETBOX #5), with
+> its subject paths rewritten to the current tree: `Server:Netbox` → `PODS/POD.database/DATABASE.server.NETBOX`,
+> DockTor's `docker scripts/` → `PODS/POD.manager/MANAGER.Docktor/K8/`, `APK:BareMetal/SRC/Vendors/Netbox/` →
+> this repo, `APK:BareMetal/SRC/contracts` → root `contracts/`. The body is the 2026-09-07 measurement as
+> written: its port (then 8081, since 8082) and its "address written five times" count describe that day.
+> Today the address is `src/settings.rs` (argv → `$NETBOX_URL` → `config.ini base_url`) and the host port is
+> written only in DATABASE.server.NETBOX's compose `ports:` line, as far as this crate goes.
 
 # 🗄️ Every Way This Repository Connects To NetBox — six surfaces, one address written five times, and a manual that promises the opposite of what runs
 
@@ -27,7 +35,7 @@ Star's §4. **The lane had to be argued rather than read** — see F11.
 scripts that reach it, the three orchestrator sources that decide what it claims on the bus, the
 contract its writes are shaped by, the manual, and the two gate files.
 
-> **One subject is deliberately absent.** `APK:PODS/APK:BareMetal/SRC/Vendors/Netbox/apkaudio-netbox/`
+> **One subject is deliberately absent.** `PODS/POD.THICK/PLUGINS/PLUGIN.NETBOX/SRC/apkaudio-netbox/`
 > — nine Rust sources, the crate this audit is half about — was **untracked** at HEAD `6f5a74b6c` and
 > is being written by a concurrent session as this was measured (see §4). Naming an untracked path in
 > `subject:` makes `check_audit_contract.py` read the audit as *partial* — half about a ghost — which
@@ -288,7 +296,7 @@ Six surfaces exist and they are not interchangeable. The right one is decided by
 
 | The question | Use | Why that one |
 |---|---|---|
-| Is it up at all? | `python3 'APK:PODS/Server:Netbox/SRC/netbox_probe.py'` | Zero build, zero token, and `/login/` is the only page an unauthenticated client may see |
+| Is it up at all? | `python3 'PODS/POD.database/DATABASE.server.NETBOX/SRC/netbox_probe.py'` | Zero build, zero token, and `/login/` is the only page an unauthenticated client may see |
 | Is it up, from a compiled context? | `netbox-cli alive` | Same question, same exit codes, no shell |
 | Is the queue being worked? | `netbox-cli status` or `docker scripts/apps.sh Netbox-App` | `rq-workers-running` is the number a healthy-looking `Netbox-Worker` hides |
 | What is on the bench? | `netbox-cli inventory` | Eight `limit=1` round trips, no row bodies, and a per-route reason for anything that refused |
@@ -371,7 +379,7 @@ python3 ".apk.scripts/audit_netbox_alignment.py" --section J
 python3 ".apk.scripts/audit_netbox_alignment.py" --section H
 
 # 38 tests
-cd "APK:PODS/APK:BareMetal" && cargo test -p apkaudio-netbox
+cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-netbox
 ```
 
 **F3 and F11 are read, not run** — they are two sentences in two documents, quoted in full above.

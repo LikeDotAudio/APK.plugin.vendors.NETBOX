@@ -56,15 +56,15 @@ use apkaudio_netbox::api;
 use apkaudio_netbox::discovered::{Discovered, Harvest, IDENTITY_WILDCARD, PRESENCE_WILDCARD};
 use apkaudio_netbox::sync::{Outcome, Writer, Wrote};
 use clap::Parser;
-use rumqttc::{Client, Event, MqttOptions, Packet, QoS};
+use rumqttc::{Event, Packet, QoS};
 use std::time::{Duration, Instant};
 
 #[derive(Parser)]
 #[command(name = "netbox-sync")]
 #[command(about = "Write every discovered instrument on the DataBus into NetBox as a device")]
 struct Cli {
-    /// The NetBox base URL.
-    #[arg(long, default_value = api::DEFAULT_BASE)]
+    /// The NetBox base URL. Default: `$NETBOX_URL`, else `config.ini [netbox] base_url`.
+    #[arg(long, default_value_t = apkaudio_netbox::settings::base_url())]
     netbox: String,
 
     /// Broker host. Defaults to `MQTT_HOST`, read the way every plugin reads
@@ -239,17 +239,13 @@ fn main() {
 /// 2026-09-27 cost the NMOS bridge the Dante and PlayStation leaves. A QoS 0
 /// replay is written straight to the socket.
 fn drain(cli: &Cli) -> Harvest {
-    let mut options = MqttOptions::new(
-        format!("apkaudio-netbox-sync-{}", std::process::id()),
-        broker_host(cli),
-        broker_port(cli),
-    );
-    options.set_keep_alive(Duration::from_secs(30));
-    if let Some((user, secret)) = apkaudio_contracts::broker_auth::credentials() {
-        options.set_credentials(user, secret);
-    }
-
-    let (client, mut connection) = Client::new(options, 64);
+    // The same constructor `netbox-agent` uses (2026-10-30 audit, NETBOX #4):
+    // unique id, bench credentials, keep-alive. The connection is read here by
+    // a timed receive, not `paced`, because the drain must end on `settle`.
+    let (client, mut connection) = apk_plugin_runner::session::Session::new("netbox", "sync")
+        .to(broker_host(cli), broker_port(cli))
+        .capacity(64)
+        .connect();
     for (filter, qos) in [(PRESENCE_WILDCARD, QoS::AtLeastOnce), (IDENTITY_WILDCARD, QoS::AtMostOnce)] {
         if let Err(err) = client.subscribe(filter, qos) {
             fail(&format!("cannot subscribe to {filter}: {err}"));

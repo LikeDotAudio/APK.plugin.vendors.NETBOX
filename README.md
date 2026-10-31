@@ -52,18 +52,22 @@ reason to exit.
 
 ## Configuration
 
-`SRC/apkaudio-netbox/config.ini` (`[netbox]`) is **not an input to any binary**:
-it is compiled into `netbox-agent` for the runner to publish, retained, at
-`APK.audio/System/Protocols/netbox/config`, so it carries only `enabled` and
-`topic_publish` — every key there is a public claim, and an unread one is a
-false one.
+`SRC/apkaudio-netbox/config.ini` (`[netbox]`) is compiled into every binary
+(`src/settings.rs`) and published by the runner, retained, at
+`APK.audio/System/Protocols/netbox/config`. It carries `enabled`,
+`topic_publish`, `base_url` (the default NetBox address, `http://Netbox-App:8080`
+on the compose network) and `supported_min`/`supported_below` (the NetBox
+versions the field table was measured against — the agent checks
+`/api/status/` every poll and reports an out-of-range NetBox as `partial` on
+`Agent/state`, `supported: false` in the `status` leaf). Every key is read by code.
 
 Which NetBox, and which credential, live here instead:
 
-- **The stack** is `PODS/POD.database/DATABASE.server.NETBOX/Docker/docker-compose.yml`
-  (`Netbox-App`, published on the host at `127.0.0.1:8082`). The agent is handed
-  its address on argv — `http://Netbox-App:8080` on the compose bridge, by
-  `Docker/docker-compose.yml`.
+- **The stack** is `DATABASE.server.NETBOX` (`PODS/POD.database/`; DockTor resolves
+  it by name). The NetBox address is `--netbox`, else `$NETBOX_URL`, else
+  `config.ini base_url`. The host port is that stack's compose `ports:` line and
+  is restated nowhere here: a shell run on the host exports
+  `NETBOX_URL=http://127.0.0.1:<port>`.
 - **The read token** is the environment variable `NETBOX_API_TOKEN` (else
   `NETBOX_API_TOKEN_READ`) — the spelling `netbox_probe.py` and the bench
   scripts already read; **the write token** is `NETBOX_API_TOKEN_WRITE`. Neither
@@ -71,7 +75,7 @@ Which NetBox, and which credential, live here instead:
 
 | Variable | Read by |
 |---|---|
-| `APK_NETBOX_URL` (default `http://Netbox-App:8080`) | compose → `--netbox` |
+| `NETBOX_URL` (compose: from `APK_NETBOX_URL`; blank = `config.ini base_url`) | every binary, when `--netbox` is not given |
 | `NETBOX_API_TOKEN` / `NETBOX_API_TOKEN_READ` | `netbox-agent`, `netbox-cli` |
 | `NETBOX_API_TOKEN_WRITE` | `netbox-sync` |
 | `APK_PLUGIN_BRIDGE_MQTT_HOST` (default `broker`), `APK_BAREMETAL_MQTT_PORT` | compose → the runner / `netbox-sync --broker` |
@@ -90,11 +94,12 @@ The self test (`src/self_test.rs`, module `netbox`) checks, without a socket:
 the self-test topics build, `config.ini` names the module, every leaf addresses
 a legal topic, `state` needs no credential, an API path gets its trailing slash,
 a slug is never empty, and an overlong id is refused rather than truncated. Last
-checked 2026-10-30: `cargo test -p apkaudio-netbox` — 60 passed; all three
-binaries answer `--help`.
+checked 2026-10-30: `cargo test -p apkaudio-netbox` — 70 passed (incl. a golden
+test per translated collection and the settings/version-range tests).
 
-`SRC/2026-09-07-every-way-this-repository-connects-to-netbox.md` is a dated
-audit from before the pod restructure; its paths are the old ones.
+The dated 2026-09-07 connection audit lives in
+`Documentation/🔍Audits/2026-09-07-every-way-this-repository-connects-to-netbox.md`
+(paths rewritten to the current tree).
 
 ## Philosophy
 

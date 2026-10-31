@@ -30,11 +30,14 @@
 //!
 //! ## What is upstream of this crate
 //!
-//! The stack is `APK:PODS/DATABASE.server.NETBOX/Docker/docker-compose.yml` — five upstream
-//! containers on `127.0.0.1:8082`, started by the container manager with the
-//! rest of the bench. `Server:Netbox/netbox_probe.py` asks the same first
-//! question this crate's `alive()` asks, and is the right tool when the
-//! question is only "is it up".
+//! The stack is `PODS/POD.database/DATABASE.server.NETBOX` (DockTor resolves it
+//! by that name) — five upstream containers, `Netbox-App` reachable on the
+//! compose network at `http://Netbox-App:8080`; its host port is that stack's
+//! compose `ports:` line and is not restated here (`settings`).
+//! `DATABASE.server.NETBOX/SRC/netbox_probe.py` asks the same first question
+//! this crate's `alive()` asks, and is the right tool when the question is only
+//! "is it up"; its `api_contract.json` lists every route and field this crate
+//! reads.
 
 pub mod api;
 pub mod dcim;
@@ -48,3 +51,6 @@ pub mod sync;
 /// `apkaudio_contracts::self_test` for the two inputs and the withdrawal the
 /// first of them performs. PLAN-459.01.
 pub mod self_test;
+
+/// `config.ini` and the environment: which NetBox, which versions.
+pub mod settings;

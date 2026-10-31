@@ -13,6 +13,11 @@ name: apk-audio
 # DockTor's K8/plugin-includes.sh fails when it does not (PLAN-3395.01).
 x-apk-plugin: true
 
+# The shared plugin volumes (logs, MAC cache) are declared once, by their owner
+# side, in DISCOVERY.Engine/Docker/plugin-volumes.yml — not copied here.
+include:
+  - path: "../../../DISCOVERY.Engine/Docker/plugin-volumes.yml"
+
 services:
   netbox:
     extends:
@@ -23,14 +28,18 @@ services:
     # these with docker inspect, so its purpose and endpoint panes keep no list.
     labels:
       audio.apk.purpose: "The NetBox DCIM agent"
-      audio.apk.purpose.what: "netbox-agent on the compose bridge, reading the NetBox inventory at APK_NETBOX_URL (default the bench NetBox on 8082) with NETBOX_API_TOKEN from the environment, and putting it on the bus."
+      audio.apk.purpose.what: "netbox-agent on the compose bridge, reading the NetBox inventory at NETBOX_URL (APK_NETBOX_URL; default config.ini base_url, http://Netbox-App:8080 on the compose network) with NETBOX_API_TOKEN from the environment, and putting it on the bus."
       audio.apk.purpose.why: "It joins the inventory to the live bus: what NetBox says is installed can be compared with what discovery actually hears. Without it the inventory is only visible in NetBox's own UI."
-    command: ["netbox-agent", "--netbox", "${APK_NETBOX_URL:-http://Netbox-App:8080}"]
+    # The NetBox address is NETBOX_URL below, else config.ini `base_url` — no
+    # default restated on this line.
+    command: ["netbox-agent"]
     # No --broker: the runner dials MQTT_HOST/MQTT_PORT from plugin-base.yml.
     profiles: [vendors]
     environment:
       # Read from the environment by api.rs, never defaulted in code or baked in.
       NETBOX_API_TOKEN: ${NETBOX_API_TOKEN:-}
+      # Empty means "use config.ini base_url" (settings.rs treats blank as unset).
+      NETBOX_URL: ${APK_NETBOX_URL:-}
     # HEALTHY MEANS NETBOX ANSWERS (LOOSE-plugin-netbox-pluginnetbox-reads-up).
     # The base check (the runner's telemetry file) read "Up (healthy)" through
     # 41 h of DNS failures while Netbox-App was down. `netbox-cli health` reads
@@ -57,31 +66,13 @@ services:
     # --skip-without-token: DockTor starts this role on every bench, and a bench
     # with no NETBOX_API_TOKEN_WRITE has nothing to write -- that is Exited (0),
     # said in the log, not a failed run (CONTAINER-Plugin-NETBOX-Sync).
-    command: ["netbox-sync", "--skip-without-token", "--broker", "${APK_PLUGIN_BRIDGE_MQTT_HOST:-broker}", "--broker-port", "${APK_BAREMETAL_MQTT_PORT:-1883}", "--netbox", "${APK_NETBOX_URL:-http://Netbox-App:8080}"]
+    command: ["netbox-sync", "--skip-without-token", "--broker", "${APK_PLUGIN_BRIDGE_MQTT_HOST:-broker}", "--broker-port", "${APK_BAREMETAL_MQTT_PORT:-1883}"]
     profiles: [netbox-sync]
     restart: "no"
     environment:
       NETBOX_API_TOKEN: ${NETBOX_API_TOKEN:-}
       NETBOX_API_TOKEN_WRITE: ${NETBOX_API_TOKEN_WRITE:-}
+      NETBOX_URL: ${APK_NETBOX_URL:-}
     healthcheck:
       disable: true
 
-volumes:
-  # LOGGER STORAGE — owned by DATABASE.volume.Log-STORAGE, which binds it onto
-  # Documentation/LOGS and is up first in the pod. NOT `external:` (PLAN-3399.01),
-  # so this file's own `up` also works on a clean host. DECLARED IDENTICAL TO
-  # THE OWNER'S bind (LOOSE-plugin-osc): compose hashes a volume's declaration,
-  # and a plain block here hashed differently from logger-storage's, so a lone
-  # `up` asked "Recreate (data will be lost)?" — yes (or -y) replaced the bind.
-  # Same hash: no prompt, and a clean-host `up` makes the right bind, not a
-  # plain volume. APKAUDIO_REPO is exported by up-stack.sh; run by hand, the
-  # commands above start in the checkout root, so $PWD is the same path.
-  apk-audio-logs:
-    name: apk-audio-logs
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: "${APKAUDIO_REPO:-${PWD}}/Documentation/LOGS"
-  mac-lookup-cache:
-    name: apk-audio-mac-lookup-cache

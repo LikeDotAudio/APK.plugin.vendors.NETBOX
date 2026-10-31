@@ -26,6 +26,14 @@ rules live in the root: [Doctrine](../../../../../../Documentation/%F0%9F%8F%9BP
   `Agent/state` will, not the leaf's presence, to judge freshness. What is *not* kept is a row
   for a NetBox nobody polls: a foreign `Device/{host}/state` older than 300 s is swept by the
   agent ([`publish.rs` `orphan_leaves`](../../SRC/apkaudio-netbox/src/publish.rs)).
-* The NetBox address is written in more than one place (compose default, `api::DEFAULT_BASE`;
-  no longer `config.ini`, whose unread `stack`/`address`/`token_env` keys were removed — the
-  README's Configuration names them); [`api.rs`](../../SRC/apkaudio-netbox/src/api.rs) lists them. The 2026-09-07 audit in `SRC/` measured five.
+* The NetBox address has one home in this crate: [`settings.rs`](../../SRC/apkaudio-netbox/src/settings.rs)
+  (argv → `$NETBOX_URL` → `config.ini base_url`, NetBox's own container port). The bench's host
+  port is not restated here; DATABASE.server.NETBOX's compose `ports:` line owns it. (The
+  2026-09-07 audit, now in [🔍Audits](../%F0%9F%94%8DAudits/2026-09-07-every-way-this-repository-connects-to-netbox.md), measured five copies.)
+* **The bus speaks APK names.** NetBox field names never reach `…/netbox/Device/…`: one table per
+  document in [`dcim.rs`](../../SRC/apkaudio-netbox/src/dcim.rs) (`TABLES`) renames them, pinned by a
+  golden test per collection, so a NetBox schema change is a one-row edit.
+* **Kept by design: the compose `extends: ../../../DISCOVERY.Engine/Docker/plugin-base.yml`.** Every
+  plugin extends the engine's base service so the image, capability floor, broker variables and
+  healthcheck are declared once (house plugin pattern; the SDK carries the same file for a
+  standalone build). The shared volumes come the same way, by `include:` of `plugin-volumes.yml`.

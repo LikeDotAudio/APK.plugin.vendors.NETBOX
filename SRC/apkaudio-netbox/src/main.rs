@@ -38,8 +38,8 @@ use clap::{Parser, Subcommand};
 #[command(name = "netbox-cli")]
 #[command(about = "Read the bench's NetBox over its REST API and print JSON")]
 struct Cli {
-    /// The NetBox base URL.
-    #[arg(long, default_value = api::DEFAULT_BASE)]
+    /// The NetBox base URL. Default: `$NETBOX_URL`, else `config.ini [netbox] base_url`.
+    #[arg(long, default_value_t = apkaudio_netbox::settings::base_url())]
     netbox: String,
 
     /// Rows per page for the list commands.

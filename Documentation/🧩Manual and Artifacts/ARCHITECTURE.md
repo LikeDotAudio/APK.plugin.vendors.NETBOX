@@ -66,8 +66,8 @@ waits as `broker_backoff::Backoff` says, never past `--deadline`), drains the re
 
 | Container | Command | Profile | Network |
 |---|---|---|---|
-| `Plugin-NETBOX` | `netbox-agent --netbox ${APK_NETBOX_URL:-http://Netbox-App:8080}` | `vendors` | `apk-audio_default` (bridge), via `plugin-bridge`; healthcheck `netbox-cli health` — healthy only while NetBox answers |
-| `Plugin-NETBOX-Sync` | `netbox-sync --broker … --netbox …` | `netbox-sync` | same; healthcheck disabled |
+| `Plugin-NETBOX` | `netbox-agent` (address from `NETBOX_URL` ← `APK_NETBOX_URL`, else `config.ini base_url`) | `vendors` | `apk-audio_default` (bridge), via `plugin-bridge`; healthcheck `netbox-cli health` — healthy only while NetBox answers |
+| `Plugin-NETBOX-Sync` | `netbox-sync --broker …` (address as above) | `netbox-sync` | same; healthcheck disabled |
 
 NetBox itself is `Netbox-App` from `PODS/POD.database/DATABASE.server.NETBOX`.
 

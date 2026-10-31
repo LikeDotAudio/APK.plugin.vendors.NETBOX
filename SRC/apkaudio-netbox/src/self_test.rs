@@ -43,7 +43,7 @@ pub const MODULE: &str = "netbox";
 /// depend on the working directory it was launched from — the plugin image
 /// holds binaries, not source trees, and a check that passed at a terminal and
 /// failed in the container would be worse than no check.
-const CONFIG_INI: &str = include_str!("../config.ini");
+use crate::settings::CONFIG_INI;
 
 /// Everything this crate can prove about itself at `depth`.
 pub fn self_test(depth: Depth) -> Report {
@@ -90,7 +90,7 @@ pub fn self_test(depth: Depth) -> Report {
         {
             // Built against a client that has sent nothing — construction
             // opens no socket, which is what keeps this check at Own depth.
-            let client = crate::api::Client::new(crate::api::DEFAULT_BASE, "");
+            let client = crate::api::Client::new(&crate::settings::shipped_base(), "");
             let devices = crate::dcim::COLLECTIONS
                 .iter()
                 .all(|(_, path)| path.ends_with('/') && !path.starts_with('/'));
@@ -123,7 +123,7 @@ pub fn self_test(depth: Depth) -> Report {
         {
             // A DRY-RUN writer, always — see the module header. This reaches
             // no socket: the refusal happens before any request is built.
-            let writer = crate::sync::Writer::new(crate::api::DEFAULT_BASE, "", "", "x", true);
+            let writer = crate::sync::Writer::new(&crate::settings::shipped_base(), "", "", "x", true);
             let long = format!("dnssd:{}", "a".repeat(crate::sync::NAME_MAX));
             let wrote = writer.write_device(&crate::discovered::Found {
                 device_id: long,
@@ -158,7 +158,7 @@ fn landing_spots() -> Result<(), String> {
 /// nothing, and nothing anywhere fails.
 fn every_leaf_addresses() -> Result<(), String> {
     for leaf in crate::publish::LEAVES {
-        crate::publish::device_topic(crate::api::DEFAULT_BASE, leaf)
+        crate::publish::device_topic(&crate::settings::shipped_base(), leaf)
             .map_err(|e| format!("{leaf}: {e:?}"))?;
     }
     Ok(())
