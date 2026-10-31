@@ -27,7 +27,7 @@ rebuilds one stack. Output lands on the broker and in NetBox; there is no live U
 
 ## Not automated
 
-* CI: `.github/workflows/ci.yml` runs the SDK `plugin-ci.yml@sdk-v0.7` on push/PR — red on GitHub until the repository secret `APK_DEPS_TOKEN` is set (the crate links the private LIB.MAC_LOOKUP (`maclookup-v0.2.0`); the 2026-10-31 run fails `cargo test` at `could not read Username`) — needs owner; in the monorepo, the `cargo test` line above.
+* CI: `.github/workflows/ci.yml` runs the SDK `plugin-ci.yml@sdk-v0.9` on push/PR — red on GitHub until the repository secret `APK_DEPS_TOKEN` is set (the crate links the private LIB.MAC_LOOKUP (`maclookup-v0.3.0`); the 2026-10-31 run fails `cargo test` at `could not read Username`) — needs owner; in the monorepo, the `cargo test` line above.
 * Tokens (`NETBOX_API_TOKEN`, `NETBOX_API_TOKEN_WRITE`) are set by hand in the environment.
 * `netbox-sync` is never scheduled: someone runs it.
 * No registry: the image is built on each node.
@@ -47,3 +47,4 @@ PLUGIN.NETBOX is part of the shared plugin image (`apk-plugins:local`, built fro
 - **Compose `extends` of plugin-base.yml** — Kept by design: the house plugin pattern (image, capability floor, broker variables and healthcheck declared once by the engine); written down in PRINCIPLES.md.
 - **LIB.MAC_LOOKUP pinned by tag** — `apkaudio-maclookup` moved from `rev = "7ba39dd…"` to `tag = "maclookup-v0.2.0"` (published 2026-10-31), so a standalone build gets the shared multi-writer cache and the typed `Mac`; the workspace keeps resolving it through the engine `[patch]`. Verified: workspace `cargo test -p` and a standalone clean copy (no local `[patch]`, tags fetched from GitHub) both pass.
 - **SDK pins at `sdk-v0.7`** — runner, contracts and `plugin-ci.yml` (the peer session's re-pin, carried in this commit). Verified 2026-10-31: `git archive HEAD` alone, `cargo test --all-targets` against GitHub — 70 pass; plugin-ci's compose step reproduced (`plugin-base.yml` + `plugin-volumes.yml` from `sdk-v0.7`, `docker compose config -q`) passes. On GitHub the CI is red on GitHub until the repository secret `APK_DEPS_TOKEN` is set (the crate links the private LIB.MAC_LOOKUP (`maclookup-v0.2.0`); the 2026-10-31 run fails `cargo test` at `could not read Username`) — needs owner.
+- **SDK `sdk-v0.9`** (PLAN-3432.01) — `SRC/apkaudio-netbox/Cargo.toml` takes the SDK at `tag = "sdk-v0.9"`; `.github/workflows/ci.yml` calls `plugin-ci.yml@sdk-v0.9`; LIB.MAC_LOOKUP at `maclookup-v0.3.0` (each released on `sdk-v0.9`). Verified 2026-10-31: the tree alone (`git archive`, no `.cargo` patch) against GitHub, `cargo test --workspace --locked` in `SRC/apkaudio-netbox` — 70 pass; one `apkaudio-contracts` in the lock.
