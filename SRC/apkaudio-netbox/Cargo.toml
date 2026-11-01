@@ -1,6 +1,6 @@
 [package]
 name = "apkaudio-netbox"
-version = "0.1.0"
+version = "2.0.0"
 edition = "2024"
 # The bare-metal half of the bench's NetBox. This crate is the ONLY thing in
 # the workspace that authenticates to a NetBox REST API, and it READS ONLY:
