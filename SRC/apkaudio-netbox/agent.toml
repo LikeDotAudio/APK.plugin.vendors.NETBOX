@@ -1,0 +1,36 @@
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
+#
+# WHAT THIS AGENT IS, compiled into netbox-agent by
+# `apk_plugin_runner::__declare_manifest!("agent.toml")` in src/agent.rs, before
+# `serve` (apkaudio_contracts::embedded_manifest!, ROAD-3472). Not read at run
+# time: the image carries the binary, not this file. `--once` runs bare and
+# declares nothing.
+
+[agent]
+name = "netbox"
+kind = "service"
+title = "NetBox inventory reader"
+status = "live"
+summary = "Polls one NetBox (base_url) with the read key every interval and publishes its status, inventory and devices retained under …/netbox/Device/{host}/. Reads; never writes (netbox-sync does)."
+
+[telemetry]
+# GET /status and GET /telemetry on 127.0.0.1:8203 INSIDE THE CONTAINER: this
+# plugin runs on `plugin-bridge` networking (it talks to Netbox-App on the
+# compose network), so its loopback is the container's own and NODE.BareMetal's
+# supervisor on the host cannot reach it — it reads `unknown` there until the
+# plugin moves to host networking or the port is published. `running` until
+# NetBox first answers, `serving` after. A packet is one HTTP response from
+# NetBox, whatever its status code (src/api.rs, Client::raw — 200, 403 and
+# 5xx are all NetBox answering); a connect that fails or times out is not.
+# APK_TELEMETRY_PORT moves it; 0 turns it off.
+port = 8203
+
+[config]
+# The keys of config.ini's [netbox] that code reads: `raise` by
+# apk-plugin-runner (module_raise); base_url by settings::base_url;
+# supported_min / supported_below by settings::Supported::configured.
+# Two are counted in `unread_config_keys` (2): `enabled`, read by nothing, and
+# `topic_publish`, read by no Rust code — the DataBus shell's bus-ledger.js
+# lifts it off the retained config, and publish.rs's tests measure it.
+reads = ["raise", "base_url", "supported_min", "supported_below"]

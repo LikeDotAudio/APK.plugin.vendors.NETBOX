@@ -125,6 +125,20 @@ impl Supported {
 mod tests {
     use super::*;
 
+    /// The manifest the binary compiles in parses, declares the loopback port
+    /// and lists every key of config.ini's [netbox] that code reads (ROAD-3472).
+    #[test]
+    fn the_compiled_in_manifest_parses_and_reads_every_config_key() {
+        let manifest = apkaudio_contracts::embedded_manifest!().expect("agent.toml parses");
+        assert_eq!(manifest.name, "netbox");
+        assert_eq!(manifest.telemetry_port, 8203);
+        let config = apk_plugin_runner::ini_to_json(include_str!("../config.ini"));
+        let keys: Vec<&str> = config["netbox"].as_object().unwrap().keys().map(String::as_str).collect();
+        // 2 = `enabled` (read by nothing) and `topic_publish` (read by the
+        // shell's bus-ledger.js, by no Rust code) — see agent.toml [config].
+        assert_eq!(manifest.unread_config_keys(keys), Some(2), "a [netbox] key nothing reads");
+    }
+
     #[test]
     fn the_shipped_config_names_a_base_and_a_range() {
         assert_eq!(key(CONFIG_INI, "base_url").as_deref(), Some("http://Netbox-App:8080"));

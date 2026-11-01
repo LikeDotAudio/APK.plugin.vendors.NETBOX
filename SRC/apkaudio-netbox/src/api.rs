@@ -377,6 +377,9 @@ impl Client {
                 return Err(Error::Unreachable(format!("cannot reach {url}: {err}")));
             }
         };
+        // TRAFFIC, counted for the loopback telemetry (ROAD-3472): NetBox
+        // answered, whatever the status code. A connect that failed is not.
+        apk_plugin_runner::loopback::packet_received();
         let code = response.status();
         let body = response
             .into_string()

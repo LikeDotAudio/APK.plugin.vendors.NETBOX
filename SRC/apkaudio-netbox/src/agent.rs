@@ -111,6 +111,10 @@ fn main() {
         run(cli, &broker, port);
         return;
     }
+    // The manifest compiled in (ROAD-3472): the runner serves `GET /status` /
+    // `GET /telemetry` on 127.0.0.1:8203 — `running` until NetBox first
+    // answers, `serving` after.
+    apk_plugin_runner::__declare_manifest!("agent.toml");
     apk_plugin_runner::serve(
         apk_plugin_runner::Plugin {
             token: "netbox",
@@ -155,7 +159,7 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
             }
             for topic in publish::orphan_leaves(&p.topic, &p.payload, &own, now_ms()) {
                 eprintln!("🧹 [NETBOX] clearing orphaned retained {topic}");
-                let _ = sweeper.try_publish(topic, QoS::AtLeastOnce, true, Vec::<u8>::new());
+                apk_plugin_runner::loopback::published(sweeper.try_publish(topic, QoS::AtLeastOnce, true, Vec::<u8>::new()).is_ok());
             }
         }
     });
@@ -352,7 +356,7 @@ fn report_with(bus: &Client, host: &str, got: usize, wanted: usize, alive: bool,
         && let Ok(publications) = state.on([host]).publications()
     {
         for (topic, payload, retain) in publications {
-            let _ = bus.publish(topic, QoS::AtLeastOnce, retain, payload);
+            apk_plugin_runner::loopback::published(bus.publish(topic, QoS::AtLeastOnce, retain, payload).is_ok());
         }
     }
 }
@@ -363,7 +367,7 @@ fn report_with(bus: &Client, host: &str, got: usize, wanted: usize, alive: bool,
 fn send(bus: &Client, host: &str, leaf: &str, payload: Value) {
     match publish::device_topic(host, leaf) {
         Ok(topic) => {
-            let _ = bus.publish(topic, QoS::AtLeastOnce, true, payload.to_string());
+            apk_plugin_runner::loopback::published(bus.publish(topic, QoS::AtLeastOnce, true, payload.to_string()).is_ok());
         }
         Err(e) => eprintln!("❌ [NETBOX] cannot address {host}/{leaf}: {e}"),
     }
