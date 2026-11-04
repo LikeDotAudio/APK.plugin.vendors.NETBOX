@@ -53,10 +53,11 @@
 //! discovered. A quiet network is not an empty rack — see `sync.rs`'s header.
 
 use apkaudio_netbox::api;
-use apkaudio_netbox::discovered::{Discovered, Harvest, IDENTITY_WILDCARD, PRESENCE_WILDCARD};
+use apkaudio_netbox::discovered::{Discovered, Found, Harvest, IDENTITY_WILDCARD, PRESENCE_WILDCARD};
 use apkaudio_netbox::sync::{Outcome, Writer, Wrote};
 use clap::Parser;
 use rumqttc::{Event, Packet, QoS};
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 #[derive(Parser)]
@@ -120,6 +121,14 @@ struct Cli {
     /// without the flag still gets the loud exit 1.
     #[arg(long)]
     skip_without_token: bool,
+
+    /// Run continuously as a background daemon ("in //"), taking discovery changes all the time.
+    #[arg(long, short = 'c', alias = "continuous")]
+    daemon: bool,
+
+    /// Pacing interval in seconds for continuous daemon sync checks.
+    #[arg(long, default_value_t = 10)]
+    interval: u64,
 }
 
 fn main() {
@@ -174,6 +183,11 @@ fn main() {
         if cli.dry_run { "  (DRY RUN — nothing will be written)" } else { "" }
     );
 
+    if cli.daemon {
+        run_daemon(&cli, &writer);
+        return;
+    }
+
     let harvest = drain(&cli);
     let records = &harvest.devices;
     // ONE LINE FOR WHAT WAS LEFT OUT, not one per document. A bare link or an
@@ -224,6 +238,125 @@ fn main() {
     // what it was asked. Exit 2 rather than 0, so a script notices.
     if tally(Outcome::Refused) > 0 {
         std::process::exit(2);
+    }
+}
+
+/// How often the daemon writes every device again, changed or not.
+const FULL_RESYNC: Duration = Duration::from_secs(600);
+
+/// One daemon pass: write every identified device and say what happened —
+/// refusals by name, and one tally line, the same words the one-shot run uses.
+/// A pass that refused everything must not look like a quiet success.
+///
+/// Only devices whose discovered record differs from what the last pass
+/// wrote are written: the bus never goes quiet (readings tick under
+/// `Device/#`), and re-writing 285 devices every interval is several hundred
+/// NetBox requests for nothing. `written` is cleared by the caller on the full
+/// resync, which is what retries refusals and heals drift made in NetBox.
+fn daemon_pass(writer: &Writer, harvest: &Harvest, written: &mut BTreeMap<String, Found>, why: &str) {
+    let (mut created, mut updated, mut unchanged, mut refused) = (0, 0, 0, 0);
+    let mut skipped = 0;
+    for (device_id, found) in &harvest.devices {
+        if written.get(device_id) == Some(found) {
+            skipped += 1;
+            continue;
+        }
+        written.insert(device_id.clone(), found.clone());
+        let one = writer.write_device(found);
+        match one.outcome {
+            Outcome::Refused => {
+                refused += 1;
+                eprintln!("❌ [NETBOX-SYNC] {device_id}: {}", one.why.clone().unwrap_or_default());
+            }
+            Outcome::Created => {
+                created += 1;
+                eprintln!("✅ [NETBOX-SYNC] {device_id}: created");
+            }
+            Outcome::Updated => {
+                updated += 1;
+                eprintln!("✏️  [NETBOX-SYNC] {device_id}: updated");
+            }
+            Outcome::Unchanged => unchanged += 1,
+        }
+    }
+    eprintln!(
+        "🔗 [NETBOX-SYNC] {why} pass: {} identified · {skipped} same as last pass · {created} created · {updated} updated · {unchanged} unchanged · {refused} refused",
+        harvest.devices.len()
+    );
+}
+
+/// Run continuously in the background, taking discovery changes and syncing all the time.
+fn run_daemon(cli: &Cli, writer: &Writer) {
+    eprintln!(
+        "🔄 [NETBOX-SYNC] Running continuously in daemon mode. Syncing to NetBox site {:?}...",
+        cli.site
+    );
+    let (client, mut connection) = apk_plugin_runner::session::Session::new("netbox", "sync-daemon")
+        .to(broker_host(cli), broker_port(cli))
+        .capacity(128)
+        .connect();
+
+    for (filter, qos) in [(PRESENCE_WILDCARD, QoS::AtLeastOnce), (IDENTITY_WILDCARD, QoS::AtMostOnce)] {
+        if let Err(err) = client.subscribe(filter, qos) {
+            fail(&format!("cannot subscribe to {filter}: {err}"));
+        }
+    }
+
+    let mut joined = Discovered::new();
+    let settle = Duration::from_secs(cli.settle.max(1));
+    let deadline = Duration::from_secs(cli.deadline.max(1));
+    let mut last_sync = Instant::now();
+    let mut pending_changes = false;
+
+    // Initial drain
+    let started = Instant::now();
+    loop {
+        let received = connection.recv_timeout(settle);
+        match received {
+            Ok(Ok(Event::Incoming(Packet::Publish(publish)))) => {
+                joined.ingest(&publish.topic, &publish.payload);
+            }
+            Ok(Ok(_)) => {}
+            Ok(Err(_)) | Err(_) => {
+                if started.elapsed() >= settle || started.elapsed() >= deadline {
+                    break;
+                }
+            }
+        }
+    }
+
+    // Initial write
+    let initial_harvest = joined.harvest(cli.protocol.as_deref());
+    let mut written: BTreeMap<String, Found> = BTreeMap::new();
+    daemon_pass(writer, &initial_harvest, &mut written, "initial");
+    let mut last_full = Instant::now();
+
+    // Continuous watch loop
+    loop {
+        match connection.recv_timeout(Duration::from_secs(1)) {
+            Ok(Ok(Event::Incoming(Packet::Publish(publish)))) => {
+                joined.ingest(&publish.topic, &publish.payload);
+                pending_changes = true;
+            }
+            Ok(Ok(_)) => {}
+            Ok(Err(_)) | Err(_) => {}
+        }
+
+        if pending_changes && last_sync.elapsed() >= Duration::from_secs(cli.interval.max(1)) {
+            let harvest = joined.harvest(cli.protocol.as_deref());
+            // Every ten minutes, everything again: refusals retried, and an edit
+            // someone made in NetBox that the bus disagrees with is put back.
+            let why = if last_full.elapsed() >= FULL_RESYNC {
+                written.clear();
+                last_full = Instant::now();
+                "full resync"
+            } else {
+                "change"
+            };
+            daemon_pass(writer, &harvest, &mut written, why);
+            pending_changes = false;
+            last_sync = Instant::now();
+        }
     }
 }
 
