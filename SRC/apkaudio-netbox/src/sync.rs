@@ -343,10 +343,14 @@ impl Writer {
             .cloned()
             .collect::<Vec<_>>()
             .join(" ");
-        // A box with neither make nor model still has the name its hunter
-        // gave it, which is a better label than none.
+        // A box with neither make nor model is labelled by its SERIAL first —
+        // identity is serial/MAC, never IP — and only then by the name its
+        // hunter gave it. The NIC hunter names a neighbour by its IP when ARP
+        // resolved it and by its MAC when not, so a name-first label flipped
+        // on every run and NetBox logged ~60 "updates" per restart (measured
+        // 2026-11-05: `02_ad_bd_21_e2_be` <-> `172.22.0.9`).
         if label.is_empty() {
-            label = found.name.clone();
+            label = if found.serial.is_empty() { found.name.clone() } else { found.serial.clone() };
         }
         let description = if label.is_empty() {
             format!("discovered over {protocol}")
@@ -792,6 +796,17 @@ mod tests {
 
     /// A record with no id cannot be a device, and says so rather than writing
     /// a nameless row that nothing can ever match again.
+    #[test]
+    fn a_makeless_record_is_labelled_by_its_serial_not_its_changing_name() {
+        let writer = Writer::new("http://127.0.0.1:1", "", "", "Bench", true);
+        let by_ip = Found { name: "172.22.0.9".into(), serial: "02:ad:bd:21:e2:be".into(), ..found("nic:02:ad:bd:21:e2:be", "nic") };
+        let by_mac = Found { name: "02_ad_bd_21_e2_be".into(), ..by_ip.clone() };
+        let a = writer.device_body(&by_ip, "nic:02:ad:bd:21:e2:be", Reference::Have(1), Reference::Have(2), Reference::Have(3));
+        let b = writer.device_body(&by_mac, "nic:02:ad:bd:21:e2:be", Reference::Have(1), Reference::Have(2), Reference::Have(3));
+        assert_eq!(a["description"], "02:ad:bd:21:e2:be — discovered over nic");
+        assert_eq!(a["description"], b["description"], "a renamed neighbour is not a changed device");
+    }
+
     #[test]
     fn a_record_without_an_id_is_refused() {
         let writer = Writer::new("http://127.0.0.1:1", "", "", "Bench", true);
