@@ -54,8 +54,10 @@ services:
     healthcheck:
       test: ["CMD", "netbox-cli", "health"]
 
-  # The one-shot bus -> NetBox writer. Its own profile, because it WRITES and
-  # needs NETBOX_API_TOKEN_WRITE; `restart: "no"` because it drains and exits.
+  # The continuous bus -> NetBox writer (`--daemon`, 2026-11-05: "in //, a
+  # place that takes it all the time"). Its own profile, because it WRITES and
+  # needs NETBOX_API_TOKEN_WRITE. `restart: on-failure`: with no token it says
+  # so and exits 0, which must not become a restart loop.
   netbox-sync:
     extends:
       file: "../../../DISCOVERY.Engine/Docker/plugin-base.yml"
@@ -64,15 +66,15 @@ services:
     # WHAT THIS IS, said by the container itself (PLAN-3409.01): DockTor reads
     # these with docker inspect, so its purpose and endpoint panes keep no list.
     labels:
-      audio.apk.purpose: "Bus -> NetBox writer. Runs once and exits"
-      audio.apk.purpose.what: "netbox-sync, a one-shot (restart: no) beside Plugin-NETBOX: it drains what discovery has put on the bus and creates the devices in NetBox. It needs NETBOX_API_TOKEN_WRITE -- the read token gets 403 -- and without it says so and exits 0, having written nothing."
+      audio.apk.purpose: "Bus -> NetBox writer. Runs continuously"
+      audio.apk.purpose.what: "netbox-sync --daemon beside Plugin-NETBOX: it drains what discovery has put on the bus, creates the devices in NetBox, then keeps watching and writes only what changed (a full resync every 10 minutes). config.ini sync_skip_protocols keeps NMOS registry echoes and simulators out. It needs NETBOX_API_TOKEN_WRITE -- the read token gets 403 -- and without it says so and exits 0, having written nothing."
       audio.apk.purpose.why: "It is how discovered hardware becomes inventory without typing it in. Its own role because it WRITES to NetBox, so a node runs it only on purpose."
     # --skip-without-token: DockTor starts this role on every bench, and a bench
     # with no NETBOX_API_TOKEN_WRITE has nothing to write -- that is Exited (0),
     # said in the log, not a failed run (CONTAINER-Plugin-NETBOX-Sync).
-    command: ["netbox-sync", "--skip-without-token", "--broker", "${APK_PLUGIN_BRIDGE_MQTT_HOST:-broker}", "--broker-port", "${APK_BAREMETAL_MQTT_PORT:-1883}"]
+    command: ["netbox-sync", "--daemon", "--skip-without-token", "--broker", "${APK_PLUGIN_BRIDGE_MQTT_HOST:-broker}", "--broker-port", "${APK_BAREMETAL_MQTT_PORT:-1883}"]
     profiles: [netbox-sync]
-    restart: "no"
+    restart: "on-failure"
     environment:
       NETBOX_API_TOKEN: ${NETBOX_API_TOKEN:-}
       NETBOX_API_TOKEN_WRITE: ${NETBOX_API_TOKEN_WRITE:-}

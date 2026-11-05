@@ -319,6 +319,9 @@ fn run_daemon(cli: &Cli, writer: &Writer) {
     let (client, mut connection) = apk_plugin_runner::session::Session::new("netbox", "sync-daemon")
         .to(broker_host(cli), broker_port(cli))
         .capacity(128)
+        // The identity tree carries netbox-agent's own `devices` leaf (~12 KB+),
+        // over rumqttc's ~10 KB default: the session dropped mid-replay.
+        .max_packet(1 << 20)
         .connect();
 
     for (filter, qos) in [(PRESENCE_WILDCARD, QoS::AtLeastOnce), (IDENTITY_WILDCARD, QoS::AtMostOnce)] {
@@ -333,6 +336,22 @@ fn run_daemon(cli: &Cli, writer: &Writer) {
     let mut last_sync = Instant::now();
     let mut pending_changes = false;
 
+    // A reconnected session has no subscriptions; renew them on every ConnAck
+    // after the first (`try_`: this thread is the one draining the queue).
+    // Without it the daemon went deaf after one dropped connection.
+    let mut connected_before = false;
+    let mut on_connack = |client: &rumqttc::Client| {
+        if connected_before {
+            for (filter, qos) in [(PRESENCE_WILDCARD, QoS::AtLeastOnce), (IDENTITY_WILDCARD, QoS::AtMostOnce)] {
+                if let Err(err) = client.try_subscribe(filter, qos) {
+                    eprintln!("⚠️  [NETBOX-SYNC] cannot resubscribe {filter}: {err}");
+                }
+            }
+            eprintln!("🔁 [NETBOX-SYNC] reconnected — subscriptions renewed");
+        }
+        connected_before = true;
+    };
+
     // Initial drain
     let started = Instant::now();
     loop {
@@ -341,6 +360,7 @@ fn run_daemon(cli: &Cli, writer: &Writer) {
             Ok(Ok(Event::Incoming(Packet::Publish(publish)))) => {
                 joined.ingest(&publish.topic, &publish.payload);
             }
+            Ok(Ok(Event::Incoming(Packet::ConnAck(_)))) => on_connack(&client),
             Ok(Ok(_)) => {}
             Ok(Err(_)) | Err(_) => {
                 if started.elapsed() >= settle || started.elapsed() >= deadline {
@@ -366,8 +386,13 @@ fn run_daemon(cli: &Cli, writer: &Writer) {
                 joined.ingest(&publish.topic, &publish.payload);
                 pending_changes = true;
             }
+            Ok(Ok(Event::Incoming(Packet::ConnAck(_)))) => on_connack(&client),
             Ok(Ok(_)) => {}
-            Ok(Err(_)) | Err(_) => {}
+            Ok(Err(e)) => {
+                eprintln!("⚠️  [NETBOX-SYNC] bus: {e}");
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            Err(_) => {}
         }
 
         if pending_changes && last_sync.elapsed() >= Duration::from_secs(cli.interval.max(1)) {
@@ -407,6 +432,9 @@ fn drain(cli: &Cli) -> Harvest {
     let (client, mut connection) = apk_plugin_runner::session::Session::new("netbox", "sync")
         .to(broker_host(cli), broker_port(cli))
         .capacity(64)
+        // The identity tree carries netbox-agent's own `devices` leaf (~12 KB+),
+        // over rumqttc's ~10 KB default: the session dropped mid-replay.
+        .max_packet(1 << 20)
         .connect();
     for (filter, qos) in [(PRESENCE_WILDCARD, QoS::AtLeastOnce), (IDENTITY_WILDCARD, QoS::AtMostOnce)] {
         if let Err(err) = client.subscribe(filter, qos) {
