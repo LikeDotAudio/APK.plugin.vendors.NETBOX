@@ -34,5 +34,6 @@ port = 8203
 # process — no agent starts — and it reads stub / "disabled in config".
 # `topic_publish` is read by the SHELL, not by Rust: DataBus/ledger/bus-ledger.js
 # lifts it off the retained config (publish.rs's tests measure it), so it is
-# listed and not counted as dead. unread_config_keys == Some(0).
-reads = ["raise", "enabled", "topic_publish", "base_url", "supported_min", "supported_below"]
+# listed and not counted as dead. `sync_skip_protocols` by
+# settings::sync_skip_protocols (netbox-sync). unread_config_keys == Some(0).
+reads = ["raise", "enabled", "topic_publish", "base_url", "supported_min", "supported_below", "sync_skip_protocols"]

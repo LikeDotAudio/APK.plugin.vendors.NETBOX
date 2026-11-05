@@ -51,7 +51,8 @@ pub const DEVICE_HEAD: &str = "Device";
 
 /// Every leaf one NetBox publishes, in publication order.
 ///
-/// A CLOSED SET OF FOUR. `state` is first deliberately: it is the only leaf
+/// A CLOSED SET OF FIVE. `index` (2026-11-05) is every device as `[id, name]`
+/// for a joiner — see `dcim::device_index`. `state` is first deliberately: it is the only leaf
 /// that can be published when NetBox is unreachable or refusing, and a reader
 /// that finds `inventory` without `state` beside it has been told a set of
 /// counts with no idea how old they are.
@@ -61,11 +62,11 @@ pub const DEVICE_HEAD: &str = "Device";
 /// without a `dcim/devices/` route, so a leaf missing here is a fault and never
 /// a fact about the far end — see `dcim.rs`'s header on why a zero count is a
 /// complete answer rather than an absent one.
-pub const LEAVES: [&str; 4] = ["state", "status", "inventory", "devices"];
+pub const LEAVES: [&str; 5] = ["state", "status", "inventory", "devices", "index"];
 
 /// The leaves that need a credential. `state` does not, which is why an agent
 /// with no token still publishes something rather than going dark.
-pub const CREDENTIALLED_LEAVES: [&str; 3] = ["status", "inventory", "devices"];
+pub const CREDENTIALLED_LEAVES: [&str; 4] = ["status", "inventory", "devices", "index"];
 
 /// `APK.audio/System/Protocols/netbox/Device/{host}/{leaf}`.
 ///

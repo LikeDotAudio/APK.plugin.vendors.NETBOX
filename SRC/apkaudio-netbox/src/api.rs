@@ -274,6 +274,17 @@ impl Client {
         Ok((count, results))
     }
 
+    /// One page of a list route carrying ONLY `fields` (NetBox 4's dynamic
+    /// field selection), so a whole collection fits where full rows would not.
+    pub fn list_fields(&self, path: &str, limit: usize, fields: &str) -> Result<(u64, Vec<Value>), Error> {
+        let limit = limit.to_string();
+        let document = self.get(path, &[("limit", limit.as_str()), ("fields", fields)])?;
+        let count = document["count"].as_u64().ok_or_else(|| {
+            Error::Failed(format!("{path} answered no `count` — is it a list route?"))
+        })?;
+        Ok((count, document["results"].as_array().cloned().unwrap_or_default()))
+    }
+
     /// How many objects a list route holds, without fetching any of them.
     ///
     /// NOT `?limit=0`: NetBox reads a zero limit as "no limit" and would

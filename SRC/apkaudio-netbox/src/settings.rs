@@ -46,6 +46,16 @@ pub fn key(ini: &str, name: &str) -> Option<String> {
 /// Argv is the caller's to check first (clap); this is what an absent
 /// `--netbox` means. Empty when neither says — which `config_is_complete`
 /// (the self test) and the tests below make impossible for the shipped file.
+/// `[netbox] sync_skip_protocols`: protocols netbox-sync never writes.
+pub fn sync_skip_protocols() -> Vec<String> {
+    skip_list(key(CONFIG_INI, "sync_skip_protocols").as_deref().unwrap_or(""))
+}
+
+/// `"a, b,,c"` → `["a", "b", "c"]`.
+pub fn skip_list(text: &str) -> Vec<String> {
+    text.split(',').map(str::trim).filter(|p| !p.is_empty()).map(str::to_string).collect()
+}
+
 pub fn base_url() -> String {
     resolve_base(std::env::var(BASE_ENV).ok(), CONFIG_INI)
 }
@@ -136,6 +146,7 @@ mod tests {
         let keys: Vec<&str> = config["netbox"].as_object().unwrap().keys().map(String::as_str).collect();
         // `enabled` is read by apk-plugin-runner (module_enabled), `topic_publish`
         // by the shell's bus-ledger.js — both listed in agent.toml [config].
+        assert_eq!(sync_skip_protocols(), ["nmos_device", "trunk_sim"]);
         assert_eq!(manifest.unread_config_keys(keys), Some(0), "every [netbox] key is read — `enabled` by the runner (module_enabled)");
     }
 

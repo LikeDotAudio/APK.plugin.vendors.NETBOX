@@ -136,7 +136,13 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
     // way. The will is the agent's own state and not NetBox's: if this process
     // dies, what stops being true is that anybody is asking. The last known
     // inventory stays retained on purpose.
-    let mut session = Session::new(publish::PROTO, "agent").to(broker, broker_port).capacity(32);
+    // THE PACKET CEILING (2026-11-05): rumqttc refuses an outgoing packet
+    // over ~10 KB, and it refuses it in the event loop, after `publish()` has
+    // already said ok. The `devices` leaf for 138 devices is ~38 KB, so the
+    // agent reported it published and the broker never saw it. 1 MiB holds a
+    // full page (dcim::DEFAULT_PAGE) with room; mosquitto's own limit is far
+    // above it.
+    let mut session = Session::new(publish::PROTO, "agent").to(broker, broker_port).capacity(32).max_packet(MAX_PACKET);
     if let Ok(topic) = agent_topic(publish::PROTO, AGENT_LEAF_STATE) {
         session = session.last_will(topic, "unavailable");
     }
@@ -224,6 +230,9 @@ fn idle(total: Duration) {
 /// can see. The failures land in `state`.
 ///
 /// `Err(why)` when NetBox did not answer at all — what the healthcheck fails on.
+/// The MQTT packet ceiling, both directions. See the session above.
+const MAX_PACKET: usize = 1 << 20;
+
 fn poll_once(bus: &Client, client: &api::Client, limit: usize, said: &mut health::Said) -> Result<(), String> {
     let at = now_ms();
     let host = client.base();
@@ -278,6 +287,17 @@ fn poll_once(bus: &Client, client: &api::Client, limit: usize, said: &mut health
         Err(err) => {
             said.say(format!("⚠️  [NETBOX] {host} devices: {}", err.why()));
             first_failure.get_or_insert(format!("devices: {}", err.why()));
+        }
+    }
+
+    match dcim::device_index(client) {
+        Ok(body) => {
+            send(bus, host, "index", publish::envelope(host, "index", at, body));
+            published.push("index");
+        }
+        Err(err) => {
+            said.say(format!("⚠️  [NETBOX] {host} index: {}", err.why()));
+            first_failure.get_or_insert(format!("index: {}", err.why()));
         }
     }
 

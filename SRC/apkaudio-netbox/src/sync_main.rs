@@ -110,6 +110,12 @@ struct Cli {
     #[arg(long)]
     protocol: Option<String>,
 
+    /// Never write devices of these protocols (comma-separated or repeated).
+    /// Replaces config.ini `[netbox] sync_skip_protocols`, which by default
+    /// keeps NMOS registry echoes and simulators out of the inventory.
+    #[arg(long = "skip-protocol", value_delimiter = ',')]
+    skip_protocol: Vec<String>,
+
     /// With no write token, say so and exit 0 instead of failing.
     ///
     /// FOR THE COMPOSE ONE-SHOT ONLY. DockTor starts every declared role on a
@@ -188,7 +194,10 @@ fn main() {
         return;
     }
 
-    let harvest = drain(&cli);
+    let mut harvest = drain(&cli);
+    let skip = skipped(&cli);
+    let dropped = without_skipped(&mut harvest, &skip);
+    eprintln!("⏭️  [NETBOX-SYNC] not written, by sync_skip_protocols {skip:?}: {dropped} device(s)");
     let records = &harvest.devices;
     // ONE LINE FOR WHAT WAS LEFT OUT, not one per document. A bare link or an
     // unlinked presence is the bus being partial, not an error in this run.
@@ -239,6 +248,22 @@ fn main() {
     if tally(Outcome::Refused) > 0 {
         std::process::exit(2);
     }
+}
+
+/// The protocols this run never writes: `--skip-protocol`, else config.ini.
+fn skipped(cli: &Cli) -> Vec<String> {
+    if cli.skip_protocol.is_empty() {
+        apkaudio_netbox::settings::sync_skip_protocols()
+    } else {
+        cli.skip_protocol.iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()
+    }
+}
+
+/// Drop the skipped protocols from a harvest; returns how many went.
+fn without_skipped(harvest: &mut Harvest, skip: &[String]) -> usize {
+    let before = harvest.devices.len();
+    harvest.devices.retain(|_, found| !skip.iter().any(|p| *p == found.protocol));
+    before - harvest.devices.len()
 }
 
 /// How often the daemon writes every device again, changed or not.
@@ -326,7 +351,10 @@ fn run_daemon(cli: &Cli, writer: &Writer) {
     }
 
     // Initial write
-    let initial_harvest = joined.harvest(cli.protocol.as_deref());
+    let skip = skipped(cli);
+    let mut initial_harvest = joined.harvest(cli.protocol.as_deref());
+    let dropped = without_skipped(&mut initial_harvest, &skip);
+    eprintln!("⏭️  [NETBOX-SYNC] not written, by sync_skip_protocols {skip:?}: {dropped} device(s)");
     let mut written: BTreeMap<String, Found> = BTreeMap::new();
     daemon_pass(writer, &initial_harvest, &mut written, "initial");
     let mut last_full = Instant::now();
@@ -343,7 +371,8 @@ fn run_daemon(cli: &Cli, writer: &Writer) {
         }
 
         if pending_changes && last_sync.elapsed() >= Duration::from_secs(cli.interval.max(1)) {
-            let harvest = joined.harvest(cli.protocol.as_deref());
+            let mut harvest = joined.harvest(cli.protocol.as_deref());
+            without_skipped(&mut harvest, &skip);
             // Every ten minutes, everything again: refusals retried, and an edit
             // someone made in NetBox that the bus disagrees with is put back.
             let why = if last_full.elapsed() >= FULL_RESYNC {

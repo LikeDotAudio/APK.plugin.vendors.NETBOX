@@ -263,6 +263,24 @@ pub fn devices(client: &Client, page: usize) -> Result<Value, Error> {
     }))
 }
 
+/// How many devices one `index` carries at most: NetBox's own MAX_PAGE_SIZE
+/// default. Past it the index says so (`returned < count`) like any page.
+pub const INDEX_LIMIT: usize = 1000;
+
+/// EVERY device as `[id, name]` — the `index` leaf. `devices` is a page of
+/// full rows for displays; this is the whole inventory's identity for a
+/// joiner (the NMOS bridge matches a discovered device to the NetBox device
+/// named by its presence id, the name netbox-sync writes). ~50 bytes a device,
+/// so a whole bench fits where a page of full rows could not.
+pub fn device_index(client: &Client) -> Result<Value, Error> {
+    let (count, rows) = client.list_fields("dcim/devices/", INDEX_LIMIT, "id,name")?;
+    let pairs: Vec<Value> = rows
+        .iter()
+        .filter_map(|r| Some(json!([r["id"].as_u64()?, r["name"].as_str()?])))
+        .collect();
+    Ok(json!({ "count": count, "returned": pairs.len(), "index": pairs }))
+}
+
 /// The sites, trimmed. The coarsest *where* NetBox has, and the one a bench
 /// with a single room still fills in.
 pub fn sites(client: &Client, page: usize) -> Result<Value, Error> {
