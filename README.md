@@ -7,7 +7,7 @@ NetBox — the DCIM agent, plus the opt-in bus-to-NetBox sync.
 | | |
 |---|---|
 | **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: both services `extends:` the `plugin-bridge` service in `PODS/POD.THICK/DISCOVERY.Engine/Docker/plugin-base.yml` and run binaries from the shared `apk-plugins:local` image (target `plugins` of `DISCOVERY.Engine/Docker/Dockerfile`) |
-| **Containers** | `Plugin-NETBOX` (`netbox-agent`, profile `vendors`) and `Plugin-NETBOX-Sync` (`netbox-sync`, profile `netbox-sync`, `restart: "no"`, healthcheck disabled); compose project `apk-audio`, bridge network `apk-audio_default` |
+| **Containers** | `Plugin-NETBOX` (`netbox-agent`, profile `vendors`) and `Plugin-NETBOX-Sync` (`netbox-sync --daemon`, profile `netbox-sync`, `restart: on-failure`, healthcheck disabled); compose project `apk-audio`, bridge network `apk-audio_default` |
 | **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.vendors.NETBOX.git) — crate `apkaudio-netbox` in `SRC/apkaudio-netbox` (a member of the `DISCOVERY.Engine/SRC` workspace), bins `netbox-agent`, `netbox-sync`, `netbox-cli` |
 | **Talks to** | the broker; NetBox's REST API — by default `http://Netbox-App:8080` (`APK_NETBOX_URL`), the `Netbox-App` container of `PODS/POD.database/DATABASE.server.NETBOX`, which shares `apk-audio_default`. Unicast HTTP only, hence the bridge network |
 | **Module token** | `netbox` |
@@ -26,7 +26,7 @@ however its code changes.
 | Bin | File | Key | Does |
 |---|---|---|---|
 | `netbox-agent [--netbox URL] [--interval 60] [--limit 50] [--once] [--broker H --broker-port N]` | `src/agent.rs` | `NETBOX_API_TOKEN`, else `NETBOX_API_TOKEN_READ` | polls NetBox every 60 s and publishes it, retained; calls `apk_plugin_runner::tick()` every pass (and every 30 s of the wait), so a wedged poll trips the runner's stall exit. On `apk_plugin_runner::serve` (broker from `MQTT_HOST`/`MQTT_PORT`); `--once` polls once without the runner, using `--broker`/`--broker-port`, else the same `MQTT_HOST`/`MQTT_PORT` |
-| `netbox-sync [--netbox URL] [--broker H] [--broker-port N] [--site "APK Bench"] [--settle 3] [--deadline 60] [--dry-run] [--protocol P] [--skip-without-token]` | `src/sync_main.rs` | `NETBOX_API_TOKEN_WRITE` | subscribes to every presence document (`APK.audio/Discovery/+/+`) and the identity leaves beside them, drains the retained backlog (stops `--settle` s after the last retained message, or at `--deadline`), writes each device into NetBox, prints a summary and exits. Broker from `--broker`/`--broker-port`, else `MQTT_HOST`/`MQTT_PORT`; broker errors are paced by `broker_backoff::Backoff`, never past `--deadline`. Never deletes or retires a device. Not on the runner |
+| `netbox-sync [--netbox URL] [--broker H] [--broker-port N] [--site "APK Bench"] [--settle 3] [--deadline 60] [--dry-run] [--protocol P] [--skip-protocol P,…] [--skip-without-token] [--daemon] [--interval 10]` | `src/sync_main.rs` | `NETBOX_API_TOKEN_WRITE` | subscribes to every presence document (`APK.audio/Discovery/+/+`) and the identity leaves beside them, drains the retained backlog (stops `--settle` s after the last retained message, or at `--deadline`), writes each device into NetBox, prints a summary and exits. Broker from `--broker`/`--broker-port`, else `MQTT_HOST`/`MQTT_PORT`; broker errors are paced by `broker_backoff::Backoff`, never past `--deadline`. Never deletes or retires a device. Not on the runner |
 | `netbox-cli [--netbox URL] [--limit 50] alive\|status\|inventory\|devices\|sites\|racks\|ips\|get <path>` | `src/main.rs` | read key (`alive` needs none) | one question, JSON to stdout |
 | `netbox-cli health` | `src/main.rs`, `src/health.rs` | none | the `Plugin-NETBOX` healthcheck: exit 0 while `netbox-agent`'s last poll found NetBox answering |
 
@@ -40,7 +40,8 @@ however its code changes.
 | `state` | no | `reachable` / `credentialled` — published even with no token, so a healthy stack never looks dead |
 | `status` | yes | NetBox version, plugins, rq workers |
 | `inventory` | yes | count per collection — a `0` is a complete read of an empty inventory |
-| `devices` | yes | the device rows, `--limit` per page |
+| `devices` | yes | the device rows, `--limit` per page (for displays) |
+| `index` | yes | EVERY device as `[id, name]` (NetBox `fields=id,name`, up to 1000): what the NMOS bridge joins on |
 
 Each payload wears `publish::envelope` (host, leaf, timestamp, data). Its own
 `APK.audio/System/Protocols/netbox/Agent/state` carries a last will of

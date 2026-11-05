@@ -16,6 +16,10 @@ rules live in the root: [Doctrine](../../../../../../Documentation/%F0%9F%8F%9BP
 | **Poll at the speed things change.** 60 s against a Django app a person may be typing into. | `--interval` default, [`agent.rs`](../../SRC/apkaudio-netbox/src/agent.rs) `Cli`. |
 | **Read the bus, not the hunters.** `netbox-sync` joins presence and identity from the retained bus, so a new hunter needs no change here. | `PRESENCE_WILDCARD` / `IDENTITY_WILDCARD`, [`discovered.rs:47-48`](../../SRC/apkaudio-netbox/src/discovered.rs). |
 | **A quiet network is not an empty rack.** The sync never deletes or retires a device. | [`sync.rs`](../../SRC/apkaudio-netbox/src/sync.rs) header. |
+| **The inventory of record holds hardware, not echoes.** Records that are another registry read back (`nmos_device`) or a simulator (`trunk_sim`) are never written; the list is configuration. | `sync_skip_protocols`, [`config.ini`](../../SRC/apkaudio-netbox/config.ini); `skipped`, [`sync_main.rs`](../../SRC/apkaudio-netbox/src/sync_main.rs). |
+| **Identity is serial/MAC, never IP.** A device's NetBox `name` is its presence id; a make-less one is described by its serial, not a name that flips with ARP. | `device_body`, [`sync.rs`](../../SRC/apkaudio-netbox/src/sync.rs). |
+| **A joiner gets the whole set, a display gets a page.** `devices` is a 50-row page; `index` is every device's identity, so absence can be proved. | `device_index`, [`dcim.rs`](../../SRC/apkaudio-netbox/src/dcim.rs). |
+| **Keep up, write only what changed.** The daemon diffs each pass against the last and resyncs fully every 10 minutes. | `daemon_pass`, `FULL_RESYNC`, [`sync_main.rs`](../../SRC/apkaudio-netbox/src/sync_main.rs). |
 | **Refuse rather than truncate.** A device id longer than NetBox's name column is refused. | `NAME_MAX`, [`sync.rs:88`, `:243`](../../SRC/apkaudio-netbox/src/sync.rs). |
 
 ## Where the code bends a rule
