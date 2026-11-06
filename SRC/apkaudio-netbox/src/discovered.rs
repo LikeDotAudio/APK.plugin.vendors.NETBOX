@@ -84,6 +84,9 @@ pub struct Found {
     pub online: Option<bool>,
     /// Every identity prefix that links here. Provenance.
     pub prefixes: Vec<String>,
+    /// NetBox `asset_tag` when it is not the device id: a site-model device's
+    /// IfcGlobalId (`model.rs`). Empty for a bus record.
+    pub asset_tag: String,
 }
 
 impl Found {

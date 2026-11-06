@@ -183,7 +183,7 @@ pub struct Writer {
 /// does not exist yet cannot be looked up, so it is not looked up. Nothing
 /// downstream ever sees a fabricated id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Reference {
+pub(crate) enum Reference {
     /// NetBox holds it, at this id.
     Have(u64),
     /// It is not there. On a real run this cannot happen — the create either
@@ -257,6 +257,31 @@ impl Writer {
         }
     }
 
+    /// The site everything is filed under (get-or-create; Absent on a dry run before it exists).
+    pub(crate) fn site_ref(&self) -> Result<Reference, Error> {
+        self.ensure_named("dcim/sites/", &slug(&self.site), &json!({ "name": self.site, "slug": slug(&self.site) }))
+    }
+
+    /// Get-or-create by a filter: (where it stands, whether this call created it).
+    /// For `model.rs`: interfaces by (device_id, name), VLANs by (site_id, vid),
+    /// prefixes by (prefix, site_id). A second run finds every one and creates none.
+    pub(crate) fn ensure_filtered(&self, path: &str, filter: &[(&str, &str)], body: &Value) -> Result<(Reference, bool), Error> {
+        if let Some(id) = self.find(path, filter)? {
+            return Ok((Reference::Have(id), false));
+        }
+        Ok((self.create(path, body)?, true))
+    }
+
+    /// A cable between two interfaces, unless the first already ends one (NetBox
+    /// allows one cable per interface, IfcPort one connection per role).
+    pub(crate) fn cable_between(&self, a: u64, _b: u64, body: &Value) -> Result<(Reference, bool), Error> {
+        let row = self.read.get(&format!("dcim/interfaces/{a}/"), &[])?;
+        if let Some(id) = row["cable"]["id"].as_u64() {
+            return Ok((Reference::Have(id), false));
+        }
+        Ok((self.create("dcim/cables/", body)?, true))
+    }
+
     /// The four prerequisites, then the device itself.
     fn ensure_device(&self, found: &Found, device_id: &str) -> Result<Wrote, Error> {
         let make = found.make.clone();
@@ -326,9 +351,11 @@ impl Writer {
         body.insert("device_type".into(), json!(device_type.id()));
 
         // `asset_tag` is unique-or-null: the id when it fits, null when not.
-        // Never truncated, for the reason the module header gives.
-        if device_id.chars().count() <= ASSET_TAG_MAX {
-            body.insert("asset_tag".into(), json!(device_id));
+        // Never truncated, for the reason the module header gives. A site-model
+        // device (model.rs) is tagged by its IfcGlobalId instead (22 characters).
+        let tag = if found.asset_tag.is_empty() { device_id } else { found.asset_tag.as_str() };
+        if tag.chars().count() <= ASSET_TAG_MAX {
+            body.insert("asset_tag".into(), json!(tag));
         }
 
         let serial = &found.serial;
@@ -375,7 +402,11 @@ impl Writer {
         for prefix in &found.prefixes {
             comments.push(format!("identity: {prefix}"));
         }
-        comments.push("written by apkaudio-netbox from APK.audio/System/Protocols + APK.audio/Discovery".to_string());
+        comments.push(if protocol == crate::model::MODEL_PROTOCOL {
+            "written by apkaudio-netbox from the site model (GET /api/bim/site.json)".to_string()
+        } else {
+            "written by apkaudio-netbox from APK.audio/System/Protocols + APK.audio/Discovery".to_string()
+        });
         body.insert("comments".into(), json!(comments.join("\n")));
 
         body

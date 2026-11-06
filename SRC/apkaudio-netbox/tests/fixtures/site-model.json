@@ -1,0 +1,251 @@
+{
+ "schema": "apk.bim.site-json/1",
+ "ifc_schema": "IFC4X3_ADD2",
+ "spine": {
+  "site": {
+   "guid": "2IAxFqCtHV2A5vAe2HAUgh",
+   "name": "Site"
+  },
+  "building": {
+   "guid": "213w978PDRWRGDJuVNlCu6",
+   "name": "Building"
+  },
+  "storey": {
+   "guid": "1bQVMlqX5K_BWqqJ1qCUk9",
+   "name": "Level 0"
+  },
+  "spaces": [
+   {
+    "guid": "3dkJnKbqjMM9xW2xuvFjaB",
+    "name": "The Lab"
+   }
+  ]
+ },
+ "types": [
+  {
+   "guid": "0akINs1AHL8vKODht$pD7x",
+   "entity": "IFCAUDIOVISUALAPPLIANCETYPE",
+   "name": "Ward-Beck Systems SAP stream source",
+   "part": "ward-beck-systems/sap-stream-source",
+   "manufacturer": "Ward-Beck Systems",
+   "model": "SAP stream source",
+   "category": "Audio",
+   "class": "sap"
+  },
+  {
+   "guid": "3hmoBjxzLHih$ZNMbLoMZN",
+   "entity": "IFCAUDIOVISUALAPPLIANCETYPE",
+   "name": "Google Cast video device",
+   "part": "google/cast-video-device",
+   "manufacturer": "Google",
+   "model": "Cast video device",
+   "category": "Video",
+   "class": "cast_Video_Cast"
+  },
+  {
+   "guid": "0my_v8l7jUD8Mx4Zt42cGG",
+   "entity": "IFCAUDIOVISUALAPPLIANCETYPE",
+   "name": "Apple Apple TV",
+   "part": "apple/apple-tv",
+   "manufacturer": "Apple",
+   "model": "Apple TV",
+   "category": "Video",
+   "class": "appletv"
+  },
+  {
+   "guid": "1QkKnL3MfIRgtDc4$PFq_I",
+   "entity": "IFCFLOWINSTRUMENTTYPE",
+   "name": "Agilent 34401A",
+   "part": "keysight/34401a",
+   "manufacturer": "Keysight",
+   "model": "34401A",
+   "category": "Test & Measurement",
+   "class": "DMM"
+  }
+ ],
+ "devices": [
+  {
+   "guid": "09CrOnIwrJXB5apOv$A6aL",
+   "entity": "IFCAUDIOVISUALAPPLIANCE",
+   "name": "inputs 1-8",
+   "tag": "U6",
+   "type": "0akINs1AHL8vKODht$pD7x",
+   "part": "ward-beck-systems/sap-stream-source",
+   "manufacturer": "Ward-Beck Systems",
+   "model": "SAP stream source",
+   "identity_key": "mac:00:1d:c1:00:00:06",
+   "mac": "00:1d:c1:00:00:06",
+   "space": "3dkJnKbqjMM9xW2xuvFjaB",
+   "interfaces": [
+    {
+     "guid": "1QGTAF8a5RihCCyBKNhx9c",
+     "name": "LAN C1",
+     "pin": "U6:C1",
+     "system": "DATA",
+     "flow": "SOURCEANDSINK"
+    }
+   ]
+  },
+  {
+   "guid": "1dqWFATu5USAuPhlnrHlyI",
+   "entity": "IFCAUDIOVISUALAPPLIANCE",
+   "name": "Basement TV",
+   "tag": "U7",
+   "type": "3hmoBjxzLHih$ZNMbLoMZN",
+   "part": "google/cast-video-device",
+   "manufacturer": "Google",
+   "model": "Cast video device",
+   "serial": "CAST0007",
+   "identity_key": "serial:google:cast-video-device:CAST0007",
+   "space": "3dkJnKbqjMM9xW2xuvFjaB",
+   "interfaces": [
+    {
+     "guid": "1F46WD$ejIZP8Ey5jBe0o8",
+     "name": "LAN C1",
+     "pin": "U7:C1",
+     "system": "DATA",
+     "flow": "SOURCEANDSINK"
+    }
+   ]
+  },
+  {
+   "guid": "2ACbCrK6rJz96JbtEdrtH5",
+   "entity": "IFCAUDIOVISUALAPPLIANCE",
+   "name": "Living Room",
+   "tag": "U13",
+   "type": "0my_v8l7jUD8Mx4Zt42cGG",
+   "part": "apple/apple-tv",
+   "manufacturer": "Apple",
+   "model": "Apple TV",
+   "space": "3dkJnKbqjMM9xW2xuvFjaB",
+   "interfaces": [
+    {
+     "guid": "074XRHuGrVnBL0NCZfJq$B",
+     "name": "LAN C1",
+     "pin": "U13:C1",
+     "system": "DATA",
+     "flow": "SOURCEANDSINK"
+    },
+    {
+     "guid": "2aQ$avziXMnOtq2Y4PPxb9",
+     "name": "LAN C2",
+     "pin": "U13:C2",
+     "system": "DATA",
+     "flow": "SOURCEANDSINK"
+    },
+    {
+     "guid": "28eR1Nw9jQ_PRW191dZc_V",
+     "name": "LAN C3",
+     "pin": "U13:C3",
+     "system": "DATA",
+     "flow": "SOURCEANDSINK"
+    }
+   ]
+  },
+  {
+   "guid": "2Jc9F5s$TMKvItR71QbUnw",
+   "entity": "IFCFLOWINSTRUMENT",
+   "type": "1QkKnL3MfIRgtDc4$PFq_I",
+   "part": "keysight/34401a",
+   "manufacturer": "Keysight",
+   "model": "34401A",
+   "serial": "MY0001",
+   "identity_key": "serial:keysight:34401a:MY0001",
+   "space": "3dkJnKbqjMM9xW2xuvFjaB",
+   "interfaces": []
+  }
+ ],
+ "cables": [
+  {
+   "guid": "23F7teFknJkRp8UBH2vghe",
+   "id": "L2",
+   "kind": "assumed",
+   "medium": "wired",
+   "domain": "network",
+   "a": {
+    "device": "1dqWFATu5USAuPhlnrHlyI",
+    "interface": "1F46WD$ejIZP8Ey5jBe0o8"
+   },
+   "b": {
+    "device": "2ACbCrK6rJz96JbtEdrtH5",
+    "interface": "074XRHuGrVnBL0NCZfJq$B"
+   }
+  },
+  {
+   "guid": "2iKq4IyFXVuOqJZJ2x2OCJ",
+   "id": "L1",
+   "kind": "patched",
+   "medium": "wired",
+   "domain": "network",
+   "tag": "W-001",
+   "length_mm": 1500.0,
+   "a": {
+    "device": "09CrOnIwrJXB5apOv$A6aL",
+    "interface": "1QGTAF8a5RihCCyBKNhx9c"
+   },
+   "b": {
+    "device": "1dqWFATu5USAuPhlnrHlyI",
+    "interface": "1F46WD$ejIZP8Ey5jBe0o8"
+   }
+  }
+ ],
+ "vlans": [
+  {
+   "guid": "2a5zXNeGrMNAYr6kg1tPN8",
+   "id": "V10",
+   "name": "Dante Primary Audio",
+   "vid": 10,
+   "dscp": 46,
+   "profile": "Dante",
+   "members": [
+    "1QGTAF8a5RihCCyBKNhx9c",
+    "1F46WD$ejIZP8Ey5jBe0o8"
+   ],
+   "tagged": [
+    "1F46WD$ejIZP8Ey5jBe0o8"
+   ]
+  },
+  {
+   "guid": "0Y22rDs2TMNPyZ0gIoCc5Z",
+   "id": "V30",
+   "name": "AV Control",
+   "vid": 30,
+   "members": [
+    "1F46WD$ejIZP8Ey5jBe0o8",
+    "074XRHuGrVnBL0NCZfJq$B"
+   ],
+   "tagged": [
+    "1F46WD$ejIZP8Ey5jBe0o8"
+   ]
+  }
+ ],
+ "prefixes": [
+  {
+   "guid": "3UUFz4C7XGUAn3bbx4vSq0",
+   "id": "S10",
+   "name": "Dante Primary Audio",
+   "prefix": "10.10.10.0/24",
+   "gateway": "10.10.10.1",
+   "vlan": 10,
+   "vlan_guid": "2a5zXNeGrMNAYr6kg1tPN8"
+  }
+ ],
+ "streams": [
+  {
+   "guid": "1YQM$99wbUZw6Dx3EDbAug",
+   "id": "F1",
+   "name": "SAP-1",
+   "transport": "AES67",
+   "group": "239.69.10.1",
+   "port": 5004,
+   "vlan": 10,
+   "vlan_guid": "2a5zXNeGrMNAYr6kg1tPN8",
+   "senders": [
+    "1QGTAF8a5RihCCyBKNhx9c"
+   ],
+   "receivers": [
+    "1F46WD$ejIZP8Ey5jBe0o8"
+   ]
+  }
+ ]
+}

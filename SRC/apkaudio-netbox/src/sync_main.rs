@@ -135,6 +135,13 @@ struct Cli {
     /// Pacing interval in seconds for continuous daemon sync checks.
     #[arg(long, default_value_t = 10)]
     interval: u64,
+
+    /// Read the SITE MODEL instead of the bus: `http://<bim>/api/bim/site.json`
+    /// (DATABASE.server.BIM bim/site_json.py, the site IFC as JSON keyed by
+    /// GlobalId). Writes devices -> interfaces -> cables -> VLANs -> prefixes
+    /// (src/model.rs), get-or-create, nothing deleted.
+    #[arg(long, value_name = "URL")]
+    from_model: Option<String>,
 }
 
 fn main() {
@@ -188,6 +195,11 @@ fn main() {
         cli.site,
         if cli.dry_run { "  (DRY RUN — nothing will be written)" } else { "" }
     );
+
+    if let Some(url) = cli.from_model.clone() {
+        run_from_model(&cli, &writer, &url);
+        return;
+    }
 
     if cli.daemon {
         run_daemon(&cli, &writer);
@@ -246,6 +258,42 @@ fn main() {
     // A refusal is a record that did NOT become a device, so the run did not do
     // what it was asked. Exit 2 rather than 0, so a script notices.
     if tally(Outcome::Refused) > 0 {
+        std::process::exit(2);
+    }
+}
+
+/// `--from-model`: the site model (GET /api/bim/site.json) into NetBox, once.
+fn run_from_model(cli: &Cli, writer: &Writer, url: &str) {
+    let doc: serde_json::Value = match ureq::get(url).call() {
+        Ok(res) => match res.into_json() {
+            Ok(doc) => doc,
+            Err(err) => fail(&format!("{url}: not JSON ({err})")),
+        },
+        Err(err) => fail(&format!("{url}: {err}")),
+    };
+    let site = match apkaudio_netbox::model::parse(&doc) {
+        Ok(site) => site,
+        Err(why) => fail(&format!("{url}: {why}")),
+    };
+    eprintln!(
+        "🏗  [NETBOX-SYNC] site model {url}: {} devices, {} cables, {} VLANs, {} prefixes -> {} site {:?}{}",
+        site.devices.len(),
+        site.cables.len(),
+        site.vlans.len(),
+        site.prefixes.len(),
+        cli.netbox,
+        cli.site,
+        if cli.dry_run { "  (DRY RUN — nothing will be written)" } else { "" }
+    );
+    let run = apkaudio_netbox::model::write(writer, &site);
+    let mut summary = run.to_json();
+    summary["netbox"] = serde_json::json!(cli.netbox);
+    summary["site"] = serde_json::json!(cli.site);
+    summary["model"] = serde_json::json!(url);
+    summary["dryRun"] = serde_json::json!(cli.dry_run);
+    summary["refused"] = serde_json::json!(run.refused());
+    println!("{}", serde_json::to_string_pretty(&summary).unwrap_or_default());
+    if run.refused() > 0 {
         std::process::exit(2);
     }
 }
