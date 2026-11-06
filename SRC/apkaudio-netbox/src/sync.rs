@@ -327,7 +327,7 @@ impl Writer {
         // A device cannot reference an object that does not exist, so if any
         // prerequisite is still absent this is a rehearsal reporting a create.
         let pending = site.is_absent() || role.is_absent() || device_type.is_absent();
-        self.upsert_device(device_id, desired, pending)
+        self.upsert_device(device_id, device_lookup(found, device_id), desired, pending)
     }
 
     /// The device body this record wants NetBox to hold.
@@ -461,10 +461,12 @@ impl Writer {
         )
     }
 
-    /// Create the device, or patch the one already wearing this name.
+    /// Create the device, or patch the one already wearing this name (a
+    /// site-model device: this asset tag — see [`device_lookup`]).
     fn upsert_device(
         &self,
         device_id: &str,
+        lookup: (&'static str, String),
         desired: Map<String, Value>,
         pending: bool,
     ) -> Result<Wrote, Error> {
@@ -480,10 +482,11 @@ impl Writer {
         }
 
         // Looked up by NAME, which is the id — see the header on why that is
-        // the identity. One request, not a list-then-filter.
+        // the identity — or, for a site-model device, by its GlobalId asset
+        // tag (device_lookup). One request, not a list-then-filter.
         let existing = self
             .read
-            .get("dcim/devices/", &[("name", device_id), ("limit", "1")])?;
+            .get("dcim/devices/", &[(lookup.0, lookup.1.as_str()), ("limit", "1")])?;
         let row = existing["results"].as_array().and_then(|rows| rows.first());
 
         let Some(row) = row else {
@@ -758,6 +761,20 @@ fn stable_addresses(value: &str) -> String {
     kept.dedup();
     format!("{prefix}{}", kept.join(", "))
 }
+/// The filter a device's existing row is found by. A discovered device is its
+/// name (the presence id). A SITE-MODEL device (model.rs) is named by its BIM
+/// instance, which a person may rename, so its row is found by its asset tag —
+/// the IfcGlobalId, which never changes — and a rename PATCHes the name of the
+/// row it already has instead of filing a second one beside it.
+pub(crate) fn device_lookup(found: &Found, device_id: &str) -> (&'static str, String) {
+    let tag = found.asset_tag.trim();
+    if found.protocol == crate::model::MODEL_PROTOCOL && !tag.is_empty() && tag.chars().count() <= ASSET_TAG_MAX {
+        ("asset_tag", tag.to_string())
+    } else {
+        ("name", device_id.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -796,6 +813,15 @@ mod tests {
 
     /// A slug is legal for NetBox whatever it was made from — the character
     /// class, the case, and above all never empty.
+    #[test]
+    fn a_model_device_is_found_by_its_globalid_a_discovered_one_by_its_name() {
+        let model = Found { asset_tag: "1dqWFATu5USAuPhlnrHlyI".into(), ..found("Basement TV", crate::model::MODEL_PROTOCOL) };
+        assert_eq!(device_lookup(&model, "Basement TV"), ("asset_tag", "1dqWFATu5USAuPhlnrHlyI".to_string()));
+        let untagged = found("Basement TV", crate::model::MODEL_PROTOCOL);
+        assert_eq!(device_lookup(&untagged, "Basement TV"), ("name", "Basement TV".to_string()));
+        assert_eq!(device_lookup(&record(), &record().device_id), ("name", record().device_id));
+    }
+
     #[test]
     fn a_slug_is_always_legal() {
         for raw in ["HEWLETT-PACKARD", "34401A", "-", "  ", "!!!", "Sony Interactive Entertainment Inc.", "0bb426e5-069e.local"] {
@@ -987,7 +1013,7 @@ mod tests {
     fn a_rehearsal_with_nothing_in_netbox_reports_a_create() {
         let writer = Writer::new("http://127.0.0.1:1", "", "", "Bench", true);
         let wrote = writer
-            .upsert_device("visa:x", Map::new(), true)
+            .upsert_device("visa:x", ("name", "visa:x".into()), Map::new(), true)
             .expect("a pending rehearsal reaches no socket");
         assert_eq!(wrote.outcome, Outcome::Created);
         assert_eq!(wrote.id, None);

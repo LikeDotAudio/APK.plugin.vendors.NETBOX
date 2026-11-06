@@ -17,13 +17,23 @@
 //!
 //! | site.json | NetBox |
 //! |---|---|
-//! | device (IFC occurrence) | `dcim/devices`: name = `device_id` (APK_Identity.DeviceId, serial-based) else the GlobalId; asset_tag = GlobalId; serial |
+//! | device (IFC occurrence) | `dcim/devices`: name = the BIM instance name (the occurrence's Name), else `device_id` (APK_Identity.DeviceId, serial-based), else the GlobalId; asset_tag = GlobalId; serial |
 //! | its type's manufacturer / model | `dcim/manufacturers`, `dcim/device-types` |
 //! | its type's category | `dcim/device-roles` |
 //! | interface (DATA IfcDistributionPort) | `dcim/interfaces`: name, type `other`, description `ifc:<GlobalId>` |
 //! | cable (IfcRelConnectsPorts, through an IfcCableSegment when real) | `dcim/cables` between the two interfaces, label = tag else id |
 //! | vlan (IfcDistributionSystem VLAN) | `ipam/vlans`: vid, name, site |
 //! | prefix (nested SUBNET system) | `ipam/prefixes`: prefix, vlan, scope = the site |
+//!
+//! NAMED BY THE BIM INSTANCE (owner 2026-11-06, ROAD-3598 answer 5). A model
+//! device's NetBox name is the name its BIM instance carries (`Basement TV`,
+//! `inputs 1-8`) — what a person called it on the bench. A name the model
+//! gives two devices, or one past the column, is no name: each such device
+//! falls back to its DeviceId, else its GlobalId, so the result never depends
+//! on the order the model lists them. The row is FOUND by its asset tag (the
+//! GlobalId, which never changes) before its name, so renaming the instance
+//! renames the row instead of filing a second one. The DeviceId still rides in
+//! the comments (`device: …`), the join to the discovered row.
 //!
 //! An address is never identity: nothing here keys on one, and the model holds
 //! none but the PLANNED prefixes.
@@ -93,11 +103,17 @@ fn text(v: &Value, key: &str) -> String {
     v.get(key).and_then(Value::as_str).unwrap_or_default().trim().to_string()
 }
 
-/// The NetBox name of a model device: its serial-based DeviceId when it has one
-/// that fits the column — the join key the bus sync and the NMOS bridge use —
-/// else its GlobalId (22 characters, never an address).
-pub fn netbox_name(device_id: &str, guid: &str) -> String {
-    if !device_id.is_empty() && device_id.chars().count() <= NAME_MAX {
+fn fits(name: &str) -> bool {
+    !name.is_empty() && name.chars().count() <= NAME_MAX
+}
+
+/// The NetBox name of a model device: its BIM instance name when that is
+/// `unique` in the model and fits the column; else its serial-based DeviceId
+/// when it fits; else its GlobalId (22 characters, never an address).
+pub fn netbox_name(instance: &str, unique: bool, device_id: &str, guid: &str) -> String {
+    if unique && fits(instance) {
+        instance.to_string()
+    } else if fits(device_id) {
         device_id.to_string()
     } else {
         guid.to_string()
@@ -118,6 +134,13 @@ pub fn parse(doc: &Value) -> Result<Site, String> {
         .map(|t| (text(t, "guid"), t))
         .collect();
     let mut site = Site::default();
+    // how many devices carry each instance name: a shared name names none of them
+    let mut named: BTreeMap<String, usize> = BTreeMap::new();
+    for d in doc["devices"].as_array().into_iter().flatten() {
+        if !text(d, "guid").is_empty() {
+            *named.entry(text(d, "name")).or_default() += 1;
+        }
+    }
     let mut iface_of: BTreeMap<String, String> = BTreeMap::new(); // interface guid -> device guid
     for d in doc["devices"].as_array().into_iter().flatten() {
         let guid = text(d, "guid");
@@ -129,17 +152,20 @@ pub fn parse(doc: &Value) -> Result<Site, String> {
             let own = text(d, key);
             if own.is_empty() { text(ty, key) } else { own }
         };
-        let name = netbox_name(&text(d, "device_id"), &guid);
+        let instance = text(d, "name");
+        let device_id = text(d, "device_id");
+        let name = netbox_name(&instance, named.get(&instance) == Some(&1), &device_id, &guid);
         let found = Found {
             device_id: name,
             protocol: MODEL_PROTOCOL.to_string(),
             make: pick("manufacturer"),
             model: pick("model"),
             class: text(ty, "category"),
-            name: text(d, "name"),
+            name: instance,
             serial: text(d, "serial"),
             asset_tag: guid.clone(),
-            notes: [("ifc", guid.as_str()), ("part", text(d, "part").as_str()), ("tag", text(d, "tag").as_str())]
+            notes: [("ifc", guid.as_str()), ("part", text(d, "part").as_str()), ("tag", text(d, "tag").as_str()),
+                    ("device", device_id.as_str())]
                 .iter()
                 .filter(|(_, v)| !v.is_empty())
                 .map(|(k, v)| format!("{k}: {v}"))
@@ -350,19 +376,47 @@ mod tests {
     }
 
     #[test]
-    fn devices_are_named_by_device_id_else_globalid_and_tagged_by_globalid() {
+    fn devices_are_named_by_their_bim_instance_and_tagged_by_globalid() {
         let s = site();
         assert_eq!(s.devices.len(), 4);
         for d in &s.devices {
-            assert_eq!(d.found.device_id, d.guid, "no device in the fixture has a serial-based DeviceId");
             assert_eq!(d.found.asset_tag, d.guid);
             assert_eq!(d.found.protocol, MODEL_PROTOCOL);
             assert_eq!(d.guid.chars().count(), 22);
         }
+        let names: Vec<(&str, &str)> =
+            s.devices.iter().map(|d| (d.found.device_id.as_str(), d.found.name.as_str())).collect();
+        // the three bench instances by the names the bench gave them; the unnamed registry 34401A by its GlobalId
+        assert_eq!(&names[..3], &[("inputs 1-8", "inputs 1-8"), ("Basement TV", "Basement TV"), ("Living Room", "Living Room")]);
+        assert_eq!(s.devices[3].found.device_id, s.devices[3].guid);
         let cast = s.devices.iter().find(|d| d.found.serial == "CAST0007").unwrap();
-        assert_eq!((cast.found.make.as_str(), cast.found.name.as_str()), ("Google", "Basement TV"));
-        assert_eq!(netbox_name("visa:MY0001", "2Jc9F5s$TMKvItR71QbUnw"), "visa:MY0001");
-        assert_eq!(netbox_name(&"x".repeat(65), "2Jc9F5s$TMKvItR71QbUnw"), "2Jc9F5s$TMKvItR71QbUnw");
+        assert_eq!(cast.found.make, "Google");
+        assert!(cast.found.notes.contains("tag: U7"), "{}", cast.found.notes);
+    }
+
+    #[test]
+    fn a_name_falls_back_to_the_device_id_then_the_globalid() {
+        let g = "2Jc9F5s$TMKvItR71QbUnw";
+        assert_eq!(netbox_name("Rack DMM", true, "visa:MY0001", g), "Rack DMM");
+        assert_eq!(netbox_name("", true, "visa:MY0001", g), "visa:MY0001");
+        assert_eq!(netbox_name("Rack DMM", false, "visa:MY0001", g), "visa:MY0001");
+        assert_eq!(netbox_name(&"x".repeat(65), true, "visa:MY0001", g), "visa:MY0001");
+        assert_eq!(netbox_name("Rack DMM", false, &"x".repeat(65), g), g);
+        assert_eq!(netbox_name("", true, "", g), g);
+    }
+
+    #[test]
+    fn a_name_two_instances_share_names_neither() {
+        let doc = json!({"schema": SITE_SCHEMA, "devices": [
+            {"guid": "0000000000000000000001", "name": "Stage Box", "device_id": "serial:a:b:1"},
+            {"guid": "0000000000000000000002", "name": "Stage Box"},
+            {"guid": "0000000000000000000003", "name": "FOH"},
+        ]});
+        let s = parse(&doc).unwrap();
+        let names: Vec<&str> = s.devices.iter().map(|d| d.found.device_id.as_str()).collect();
+        assert_eq!(names, vec!["serial:a:b:1", "0000000000000000000002", "FOH"]);
+        assert!(s.devices[0].found.notes.contains("device: serial:a:b:1"));
+        assert_eq!(s.devices[0].found.name, "Stage Box");
     }
 
     #[test]
