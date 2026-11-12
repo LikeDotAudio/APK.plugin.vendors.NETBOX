@@ -4,14 +4,14 @@ Is `PLUGIN.NETBOX` deployed? Written by `.apk.scripts/smoke.py` from the module'
 
 ← [Wiki home](../README.md)
 
-**✅ PASS** — 3/3 checks, since 2026-10-30 14:35 EDT
+**✅ PASS** — 3/3 checks, since 2026-11-12 00:15 EST
 
 | Check | Target | Result | Detail |
 |---|---|---|---|
 | pushed | [APK.plugin.vendors.NETBOX](https://github.com/LikeDotAudio/APK.plugin.vendors.NETBOX.git) | ✅ | HEAD is on origin |
 | container | `Plugin-NETBOX` | ✅ | running, healthy |
-| container | `Plugin-NETBOX-Sync` | ✅ | one-shot, exited 0 |
+| container | `Plugin-NETBOX-Sync` | ✅ | running |
 
 Re-run: `python3 .apk.scripts/smoke.py PODS/POD.THICK/PLUGINS/PLUGIN.NETBOX`
 
-<!-- smoke:sig d1b3156046e4 since 2026-10-30 14:35 EDT -->
+<!-- smoke:sig a514beaabfa9 since 2026-11-12 00:15 EST -->
