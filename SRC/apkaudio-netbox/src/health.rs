@@ -38,7 +38,7 @@ pub fn record_line(now_s: u64, stale_after_s: u64, outcome: Result<(), &str>) ->
 pub fn record(now_s: u64, stale_after_s: u64, outcome: Result<(), &str>) {
     let path = answer_file();
     if let Err(e) = std::fs::write(&path, record_line(now_s, stale_after_s, outcome)) {
-        eprintln!("⚠️  [NETBOX] cannot write {path}: {e}");
+        apk_plugin_runner::elog!(warn, "⚠️  [NETBOX] cannot write {path}: {e}");
     }
 }
 
@@ -77,7 +77,7 @@ impl Said {
 
     pub fn say(&mut self, line: String) {
         if self.fresh(&line) {
-            eprintln!("{line}");
+            apk_plugin_runner::elog!("{line}");
         }
     }
 

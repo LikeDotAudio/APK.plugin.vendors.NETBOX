@@ -220,7 +220,8 @@ fn main() {
         harvest.unlinked,
     );
     if records.is_empty() {
-        eprintln!(
+        apk_plugin_runner::elog!(
+            warn,
             "⚠️  [NETBOX-SYNC] no identified devices on {}:{}. Is a hunter running?",
             broker_host(&cli),
             broker_port(&cli)
@@ -231,7 +232,7 @@ fn main() {
     for (device_id, found) in records {
         let one = writer.write_device(found);
         match one.outcome {
-            Outcome::Refused => eprintln!("❌ [NETBOX-SYNC] {device_id}: {}", one.why.clone().unwrap_or_default()),
+            Outcome::Refused => apk_plugin_runner::elog!(error, "❌ [NETBOX-SYNC] {device_id}: {}", one.why.clone().unwrap_or_default()),
             Outcome::Created => eprintln!("✅ [NETBOX-SYNC] {device_id}: created"),
             Outcome::Updated => eprintln!("✏️  [NETBOX-SYNC] {device_id}: updated"),
             Outcome::Unchanged => {}
@@ -339,7 +340,7 @@ fn daemon_pass(writer: &Writer, harvest: &Harvest, written: &mut BTreeMap<String
         match one.outcome {
             Outcome::Refused => {
                 refused += 1;
-                eprintln!("❌ [NETBOX-SYNC] {device_id}: {}", one.why.clone().unwrap_or_default());
+                apk_plugin_runner::elog!(error, "❌ [NETBOX-SYNC] {device_id}: {}", one.why.clone().unwrap_or_default());
             }
             Outcome::Created => {
                 created += 1;
@@ -371,6 +372,9 @@ fn run_daemon(cli: &Cli, writer: &Writer) {
         // over rumqttc's ~10 KB default: the session dropped mid-replay.
         .max_packet(1 << 20)
         .connect();
+    // The daemon's own voice on the report contract (ROAD-3731): its elog!
+    // lines also go out as LogLines on System/Log/netbox-sync/{level}.
+    apk_plugin_runner::report::install(&client, "netbox-sync");
 
     for (filter, qos) in [(PRESENCE_WILDCARD, QoS::AtLeastOnce), (IDENTITY_WILDCARD, QoS::AtMostOnce)] {
         if let Err(err) = client.subscribe(filter, qos) {
@@ -392,7 +396,7 @@ fn run_daemon(cli: &Cli, writer: &Writer) {
         if connected_before {
             for (filter, qos) in [(PRESENCE_WILDCARD, QoS::AtLeastOnce), (IDENTITY_WILDCARD, QoS::AtMostOnce)] {
                 if let Err(err) = client.try_subscribe(filter, qos) {
-                    eprintln!("⚠️  [NETBOX-SYNC] cannot resubscribe {filter}: {err}");
+                    apk_plugin_runner::elog!(warn, "⚠️  [NETBOX-SYNC] cannot resubscribe {filter}: {err}");
                 }
             }
             eprintln!("🔁 [NETBOX-SYNC] reconnected — subscriptions renewed");
@@ -437,7 +441,7 @@ fn run_daemon(cli: &Cli, writer: &Writer) {
             Ok(Ok(Event::Incoming(Packet::ConnAck(_)))) => on_connack(&client),
             Ok(Ok(_)) => {}
             Ok(Err(e)) => {
-                eprintln!("⚠️  [NETBOX-SYNC] bus: {e}");
+                apk_plugin_runner::elog!(warn, "⚠️  [NETBOX-SYNC] bus: {e}");
                 std::thread::sleep(Duration::from_secs(1));
             }
             Err(_) => {}
@@ -536,7 +540,7 @@ fn drain(cli: &Cli) -> Harvest {
                 if retry.is_news(&reason, &mut last_reason) {
                     match &retry.message {
                         Some(message) => eprintln!("🔒 [NETBOX-SYNC] {message}"),
-                        None => eprintln!("⚠️  [NETBOX-SYNC] broker: {reason}{}", retry.suppressed_note()),
+                        None => apk_plugin_runner::elog!(warn, "⚠️  [NETBOX-SYNC] broker: {reason}{}", retry.suppressed_note()),
                     }
                 }
                 // Never sleep past the deadline: this is a one-shot.
@@ -551,7 +555,7 @@ fn drain(cli: &Cli) -> Harvest {
             break;
         }
         if started.elapsed() >= deadline {
-            eprintln!("⚠️  [NETBOX-SYNC] deadline reached after {retained} retained message(s)");
+            apk_plugin_runner::elog!(warn, "⚠️  [NETBOX-SYNC] deadline reached after {retained} retained message(s)");
             break;
         }
     }

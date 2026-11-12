@@ -389,6 +389,6 @@ fn send(bus: &Client, host: &str, leaf: &str, payload: Value) {
         Ok(topic) => {
             apk_plugin_runner::loopback::published(bus.publish(topic, QoS::AtLeastOnce, true, payload.to_string()).is_ok());
         }
-        Err(e) => eprintln!("❌ [NETBOX] cannot address {host}/{leaf}: {e}"),
+        Err(e) => apk_plugin_runner::elog!(error, "❌ [NETBOX] cannot address {host}/{leaf}: {e}"),
     }
 }
