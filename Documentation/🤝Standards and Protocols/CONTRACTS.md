@@ -78,4 +78,51 @@ The binary is built on `apk-plugin-runner` (the `APK.plugin.SDK` repository). Th
 | Health check | `apk-plugin-health` reads the file the tick writes | `DISCOVERY.Engine/Docker/plugin-base.yml` |
 | Loopback telemetry | `GET /status` and `GET /telemetry` on `127.0.0.1:8203`; `APK_TELEMETRY_PORT` moves it, `0` turns it off | `SRC` `agent.toml` `[telemetry]`, `DISCOVERY.Engine/SRC/RUNNER/src/loopback.rs:53` |
 
+## Identity leaves that `netbox-sync` reads
+
+The first leaf that is present wins (`src/discovered.rs:52`).
+
+| Field | Leaves |
+|---|---|
+| make | `make`, `manufacturer`, `vendor` |
+| model | `model` |
+| class | `deviceClass`, `device_class`, `device_type`, `host_type` |
+| name | `name`, `device`, `service` |
+| serial | `serial` |
+| address | `address`, `addresses`, `resource`, `hostname`, `host` |
+| firmware, notes | `firmware`, `notes` |
+
+The presence documents can also hold `presence_topic` (`src/discovered.rs:186`).
+
+## Objects that `netbox-sync` writes
+
+It gets or creates the site, manufacturer, device role, device type and device (`src/sync.rs:286`, `:339`).
+
+| Device field | Value |
+|---|---|
+| `name` | the presence device id |
+| `asset_tag` | the device id, or the IfcGlobalId for a site-model device; not set when too long |
+| `serial` | as heard |
+| `description` | `<make model, or serial, or name> — discovered over <protocol>` |
+| `comments` | lines `deviceId:`, `address:`, `firmware:`, `notes:`, `identity:` and the line `written by apkaudio-netbox …` |
+
+From a site model it also writes interfaces, cables, VLANs and prefixes, with `description` = `ifc:<IfcGlobalId>` (`src/model.rs:215`).
+
+## Health record
+
+`netbox-agent` writes one line to the answer file: `answered <unix s> <stale after s>` or `unanswered <unix s> <stale after s> <reason>` (`src/health.rs:30`). `netbox-cli health` is healthy only for a fresh `answered` line (`src/health.rs:46`).
+
+## Containers
+
+`Plugin-NETBOX` (profile `vendors`) runs `netbox-agent`. `Plugin-NETBOX-Sync` (profile `netbox-sync`) runs `netbox-sync --daemon --skip-without-token` (`Docker/docker-compose.yml`).
+
+## Log lines and problem records (shared runner)
+
+| Topic | Direction | Retained | Content | Kept by (engine tree) |
+|---|---|---|---|---|
+| `APK.audio/System/Log/netbox/{level}` | publish | no | contract `LogLine`: every line the runner or `elog!` prints | `DISCOVERY.Engine/SRC/RUNNER/src/report.rs:5`, `:273` |
+| `APK.audio/System/Problems/netbox/{key}` | publish, clear | yes | contract `ProblemRecord`: raised while a fault lasts | `DISCOVERY.Engine/SRC/RUNNER/src/report.rs:177`, `:185` |
+
+`netbox-sync` uses the same report contract with the token `netbox-sync` (`src/sync_main.rs:377`).
+
 *Part of APK.audio. MIT Licence.*
