@@ -142,4 +142,30 @@ The source holds these names. Each one is not a contract, for the reason given.
 | `APK.audio/Discovery/midi/midi` | `SRC/apkaudio-netbox/src/discovered.rs:385` | test value in unit test code: instance of pattern `APK.audio/Discovery/{protocol}/{deviceId}`; full value `APK.audio/Discovery/midi/midi:Midi-Through` |
 | `APK.audio/System/Protocols/visa/Device/DMM/34401A/DevUS36012345` | `SRC/apkaudio-netbox/src/sync/tests.rs:30` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
 
+## Additions from the line-by-line audit
+
+Paths follow the convention at the top of this page.
+
+### Agent, CLI and data shapes
+
+| Contract | Detail | Kept at |
+|---|---|---|
+| Agent | maximum packet 1 MiB; subscribes `…/netbox/Device/+/state`, QoS 0, to clear rows of other hosts | `src/agent.rs:192`, `:234`, `src/publish.rs:117` |
+| HTTP | request 10 s, connect 3 s; alive is `GET /login/` 200; API path `/api/{path}/` | `src/api.rs:53`, `:67`, `:196`, `:362` |
+| `netbox-cli` exit codes | `health` 0 or 1; refused 2, unreachable 1, failed 2 | `src/main.rs:149-152` |
+| `status` data | `netboxVersion`, `fullVersion`, `djangoVersion`, `pythonVersion`, `hostname`, `rqWorkersRunning`, `plugins`, `supported`, `supportedRange` | `src/dcim.rs:93-150` |
+| `inventory`, `devices`, `index` data | `{objects, counts, unreadable}`; `{count, returned, devices[id, name, status, site, rack, position, role, deviceType, manufacturer, serial, primaryIp]}`; `{count, returned, index}`, limit 1000 | `src/dcim.rs:245-268` |
+| Field limits | name 64, asset tag 50, serial 50; default role `Discovered`, default model `Unknown` | `src/sync.rs:88-92` |
+| Sync daemon | full resync 600 s; `-c` and `--continuous` are aliases of `--daemon`; one JSON summary line | `src/sync_main.rs:132`, `:244-255`, `:319` |
+
+## Audit coverage
+
+**Read line by line** (18 files): `.gitignore`, `Docker/docker-compose.yml`, `SRC/apkaudio-netbox/Cargo.toml`, `SRC/apkaudio-netbox/agent.toml`, `SRC/apkaudio-netbox/config.ini`, `SRC/apkaudio-netbox/src/agent.rs`, `SRC/apkaudio-netbox/src/api.rs`, `SRC/apkaudio-netbox/src/dcim.rs`, `SRC/apkaudio-netbox/src/discovered.rs`, `SRC/apkaudio-netbox/src/health.rs`, `SRC/apkaudio-netbox/src/lib.rs`, `SRC/apkaudio-netbox/src/main.rs`, `SRC/apkaudio-netbox/src/model.rs`, `SRC/apkaudio-netbox/src/publish.rs`, `SRC/apkaudio-netbox/src/self_test.rs`, `SRC/apkaudio-netbox/src/settings.rs`, `SRC/apkaudio-netbox/src/sync.rs`, `SRC/apkaudio-netbox/src/sync_main.rs`.
+
+Limit of that reading: blank lines, comment-only `//` lines, lines that hold only a closing bracket, and inline `#[cfg(test)]` modules were left out. A line was cut at 300 characters.
+
+**Read in part** (the first lines, as a sample): `SRC/apkaudio-netbox/tests/fixtures/site-model.json`.
+
+**Not read:** `.github/workflows/ci.yml`, `SRC/apkaudio-netbox/src/sync/tests.rs`.
+
 *Part of APK.audio. MIT Licence.*
