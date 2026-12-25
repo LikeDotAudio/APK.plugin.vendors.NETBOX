@@ -96,3 +96,7 @@ NetBox itself is `Netbox-App` from `PODS/POD.database/DATABASE.server.NETBOX`.
 (`APK_NETBOX_ANSWER_FILE`); `netbox-cli health` exits 1 when the last poll found NetBox not answering
 `/login/`, or when no poll landed within 3 intervals. A missing or refused token stays healthy — `state`
 on the bus says it. A steady log line is printed once, not every poll.
+
+## The site model as a source
+
+`src/model.rs` (with `netbox-sync --from-model <url>`) writes the BIM site model (`GET /api/bim/site.json`) into NetBox: devices, interfaces, cables, VLANs, prefixes, each get-or-create, found by IfcGlobalId.
