@@ -125,4 +125,21 @@ From a site model it also writes interfaces, cables, VLANs and prefixes, with `d
 
 `netbox-sync` uses the same report contract with the token `netbox-sync` (`src/sync_main.rs:377`).
 
+## Names in the source that are not contracts
+
+The source holds these names. Each one is not a contract, for the reason given.
+
+| Name | File and line | Why |
+|---|---|---|
+| `APK.audio/Discovery/visa/visa` | `SRC/apkaudio-netbox/src/discovered.rs:297` | test value in unit test code: instance of pattern `APK.audio/Discovery/{protocol}/{deviceId}`; full value `APK.audio/Discovery/visa/visa:3145J01840` |
+| `APK.audio/System/Protocols/dante/Device/Metro16-DANTE2AVB` | `SRC/apkaudio-netbox/src/discovered.rs:306` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/Discovery/dante/dante` | `SRC/apkaudio-netbox/src/discovered.rs:307` | test value in unit test code: instance of pattern `APK.audio/Discovery/{protocol}/{deviceId}`; full value `APK.audio/Discovery/dante/dante:00:0a:92:02:77:5b` |
+| `APK.audio/System/Protocols/visa/Device/Spectrum/N9340B/DevCN03480580` | `SRC/apkaudio-netbox/src/discovered.rs:329` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/Discovery/ptp/ptp` | `SRC/apkaudio-netbox/src/discovered.rs:347` | test value in unit test code: instance of pattern `APK.audio/Discovery/{protocol}/{deviceId}`; full value `APK.audio/Discovery/ptp/ptp:00_07_F5_FF_FE_42_06_A2-1-d44` |
+| `APK.audio/Discovery/dnssd/dnssd` | `SRC/apkaudio-netbox/src/discovered.rs:361` | test value in unit test code: instance of pattern `APK.audio/Discovery/{protocol}/{deviceId}`; full value `APK.audio/Discovery/dnssd/dnssd:44:FA:66:E4:2F:BF` |
+| `APK.audio/System/Protocols/visa/Device/Power/66104A/Dev730-4/Reading/Read_IDN` | `SRC/apkaudio-netbox/src/discovered.rs:378` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/visa/Device/…/Reading/<command>` |
+| `APK.audio/System/Protocols/midi/Device/Input/Dev0` | `SRC/apkaudio-netbox/src/discovered.rs:384` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/Discovery/midi/midi` | `SRC/apkaudio-netbox/src/discovered.rs:385` | test value in unit test code: instance of pattern `APK.audio/Discovery/{protocol}/{deviceId}`; full value `APK.audio/Discovery/midi/midi:Midi-Through` |
+| `APK.audio/System/Protocols/visa/Device/DMM/34401A/DevUS36012345` | `SRC/apkaudio-netbox/src/sync/tests.rs:30` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+
 *Part of APK.audio. MIT Licence.*
